@@ -10,7 +10,7 @@ import { configWithBrowserAssistant } from '../features/config-with-browser-assi
 
 export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
   process.on('disconnect', () => app.exit())
-  app.dock?.hide()
+  app?.dock?.hide()
   let pipe: null | fs.WriteStream = null
   try {
     pipe = fs.createWriteStream(null, { fd: 3 })

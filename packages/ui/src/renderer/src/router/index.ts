@@ -93,6 +93,13 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
+        path: 'BossResumeSync',
+        component: () => import('@renderer/page/MainLayout/BossResumeSync.vue'),
+        meta: {
+          title: '附件简历更新'
+        }
+      },
+      {
         path: 'StartChatRecord',
         component: () => import('@renderer/page/MainLayout/StartChatRecord.vue'),
         meta: {

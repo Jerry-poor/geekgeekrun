@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="880" viewBox="0 0 1400 880">
+  <rect width="1400" height="880" fill="#edf5fa"/>
+  <rect x="0" y="0" width="1400" height="92" fill="#17323e"/>
+  <text x="110" y="56" font-size="34" font-family="Arial, 'Microsoft YaHei'" fill="#16c0b6" font-weight="700">BOSS 直聘</text>
+  <rect x="70" y="128" width="180" height="590" rx="18" fill="#ffffff"/>
+  <rect x="286" y="128" width="690" height="650" rx="22" fill="#ffffff"/>
+  <rect x="994" y="128" width="330" height="390" rx="22" fill="#ffffff"/>
+  <text x="1024" y="170" font-size="24" font-family="Arial, 'Microsoft YaHei'" fill="#22343c" font-weight="700">附件管理</text>
+  <text x="1284" y="178" font-size="40" font-family="Arial, 'Microsoft YaHei'" fill="#666666">+</text>
+  <text x="1020" y="232" font-size="18" font-family="Arial, 'Microsoft YaHei'" fill="#4f6068">文件（2/3）</text>
+  <rect x="1010" y="258" width="298" height="104" rx="14" fill="#f8fbfd" stroke="#d9e8f0"/>
+  <rect x="1030" y="276" width="32" height="46" rx="6" fill="#ff5f5f"/>
+  <text x="1080" y="292" font-size="18" font-family="Arial, 'Microsoft YaHei'" fill="#22343c">resume.pdf</text>
+  <text x="1080" y="332" font-size="14" font-family="Arial, 'Microsoft YaHei'" fill="#8798a3">184.2KB 更新于 2026.03.20 17:36</text>
+  <circle cx="1292" cy="308" r="18" fill="none" stroke="#08b8bf" stroke-width="3" stroke-dasharray="5 5"/>
+  <text x="1292" y="314" text-anchor="middle" font-size="24" font-family="Arial, 'Microsoft YaHei'" fill="#08b8bf">⋮</text>
+  <rect x="1010" y="380" width="298" height="104" rx="14" fill="#f8fbfd" stroke="#d9e8f0"/>
+  <rect x="1030" y="398" width="32" height="46" rx="6" fill="#ff5f5f"/>
+  <text x="1080" y="414" font-size="18" font-family="Arial, 'Microsoft YaHei'" fill="#22343c">LinfengJiang.pdf</text>
+  <text x="1080" y="454" font-size="14" font-family="Arial, 'Microsoft YaHei'" fill="#8798a3">586.5KB 更新于 2026.03.11 15:55</text>
+  <rect x="970" y="106" width="378" height="432" rx="24" fill="none" stroke="#ff7a59" stroke-width="4" stroke-dasharray="12 10"/>
+  <text x="820" y="122" font-size="28" font-family="Arial, 'Microsoft YaHei'" fill="#ff7a59" font-weight="700">步骤 2 / 3 的主工作区</text>
+  <path d="M952 126 C920 136, 900 146, 876 160" fill="none" stroke="#ff7a59" stroke-width="4"/>
+  <polygon points="870,150 886,162 866,170" fill="#ff7a59"/>
+  <text x="70" y="792" font-size="18" font-family="Arial, 'Microsoft YaHei'" fill="#47606b">
+    关键锚点：右列卡片标题“附件管理” + 右上角“+”上传入口 + 文件列表区域。不要误点中间主体区的“预览/导入已有简历/导出为附件简历”。
+  </text>
+</svg>

@@ -18,38 +18,41 @@ import {
   checkAnyCombineBossRecommendFilterHasCondition,
   formatStaticCombineFilters,
 } from './combineCalculator.mjs'
-import { default as jobFilterConditions } from './internal-config/job-filter-conditions-20241002.json'
-import { default as rawIndustryFilterExemption } from './internal-config/job-filter-industry-filter-exemption-20241002.json'
-import { ChatStartupFrom } from '@geekgeekrun/sqlite-plugin/dist/entity/ChatStartupLog'
+import { default as jobFilterConditions } from './internal-config/job-filter-conditions-20241002.json' with { type: 'json' }
+import { default as rawIndustryFilterExemption } from './internal-config/job-filter-industry-filter-exemption-20241002.json' with { type: 'json' }
+import { ChatStartupFrom } from '@geekgeekrun/sqlite-plugin/dist/entity/ChatStartupLog.js'
 import {
   MarkAsNotSuitReason,
   MarkAsNotSuitOp,
   StrategyScopeOptionWhenMarkJobNotMatch,
-  SalaryCalculateWay,
   JobDetailRegExpMatchLogic,
   JobSource,
   CombineRecommendJobFilterType
-} from '@geekgeekrun/sqlite-plugin/dist/enums'
+} from '@geekgeekrun/sqlite-plugin/dist/enums.js'
 import {
   activeDescList,
   RECOMMEND_JOB_ENTRY_SELECTOR,
   USER_SET_EXPECT_JOB_ENTRIES_SELECTOR,
   SEARCH_BOX_SELECTOR,
 } from './constant.mjs'
-import { parseSalary } from "@geekgeekrun/sqlite-plugin/dist/utils/parser"
 import { waitForSageTimeOrJustContinue } from './sage-time.mjs'
 import cityGroupData from './cityGroup.mjs'
-import { hasIntersection } from '@geekgeekrun/utils/number.mjs';
+import {
+  createEvaluationConfig,
+  evaluateJobEligibility,
+  evaluateJobForListSkip
+} from './evaluation.mjs'
+import { createRuntimeProtectionManager } from './runtime-protection.mjs'
 const flattedCityList = []
-;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
-  const firstChar = it.firstChar
-  it.cityList.forEach(city => {
-    flattedCityList.push({
-      ...city,
-      firstChar
+  ; (cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
+    const firstChar = it.firstChar
+    it.cityList.forEach(city => {
+      flattedCityList.push({
+        ...city,
+        firstChar
+      })
     })
   })
-})
 
 const jobFilterConditionsMapByCode = {}
 Object.values(jobFilterConditions).forEach(arr => {
@@ -57,6 +60,123 @@ Object.values(jobFilterConditions).forEach(arr => {
     jobFilterConditionsMapByCode[option.code] = option
   })
 })
+
+function stringifyErrorWithCause(err) {
+  const queue = [err]
+  const fragments = []
+  while (queue.length) {
+    const currentErr = queue.shift()
+    if (!currentErr) {
+      continue
+    }
+    if (currentErr instanceof Error) {
+      if (currentErr.message) {
+        fragments.push(currentErr.message)
+      }
+      if (currentErr.stack) {
+        fragments.push(currentErr.stack)
+      }
+      if (currentErr.cause) {
+        queue.push(currentErr.cause)
+      }
+      continue
+    }
+    if (typeof currentErr === 'object' && currentErr.cause) {
+      queue.push(currentErr.cause)
+    }
+    fragments.push(String(currentErr))
+  }
+  return fragments.join('\n')
+}
+
+function isIgnorablePageLifecycleError(err) {
+  const message = stringifyErrorWithCause(err)
+  return [
+    'Execution context was destroyed',
+    'Cannot find context with specified id',
+    'Session closed',
+    'TargetCloseError',
+    'Most likely the page has been closed',
+    'Node with given id does not belong to the document',
+  ].some(fragment => message.includes(fragment))
+}
+
+function isSecurityCheckUrl(url) {
+  return /[_?&]security_check=1/.test(url)
+    || /[?&]_security_check=1/.test(url)
+    || /\/web\/passport\/zp\/security\.html/.test(url)
+}
+
+function buildSecurityCheckError(url, tag) {
+  const tagText = tag ? ` (${tag})` : ''
+  return new Error(`SECURITY_CHECK_TRIGGERED${tagText}: ${url}`)
+}
+
+function throwIfSecurityCheckTriggered(tag) {
+  const currentUrl = page?.url?.() ?? ''
+  if (!isSecurityCheckUrl(currentUrl)) {
+    return
+  }
+  throw buildSecurityCheckError(currentUrl, tag)
+}
+
+export async function waitForManualSecurityRecovery({
+  tag,
+  checkIntervalMs = 3000,
+} = {}) {
+  const tagText = tag ? ` (${tag})` : ''
+  console.warn(`[SecurityCheck${tagText}] Security page is detected. Browser will stay open until manual recovery is completed.`)
+  while (true) {
+    if (!page || page.isClosed()) {
+      throw new Error(`SECURITY_CHECK_RECOVERY_PAGE_CLOSED${tagText}`)
+    }
+    const currentUrl = page.url()
+    if (!isSecurityCheckUrl(currentUrl)) {
+      await page.waitForFunction(() => {
+        return document.readyState === 'complete'
+      }, { timeout: 10 * 1000 }).catch(() => void 0)
+      console.log(`[SecurityCheck${tagText}] Manual recovery is completed, resuming from ${page.url()}.`)
+      await storeStorage(page).catch(() => void 0)
+      return
+    }
+    await sleep(checkIntervalMs)
+  }
+}
+
+async function waitForRecommendPageReady() {
+  await page.waitForFunction(
+    (
+      recommendJobPageUrl,
+      userSetExpectJobEntriesSelector,
+      recommendJobEntrySelector,
+    ) => {
+      if (
+        !location.href.startsWith(recommendJobPageUrl)
+        || document.readyState !== 'complete'
+        || /[_?&]security_check=1/.test(location.href)
+        || /[?&]_security_check=1/.test(location.href)
+      ) {
+        return false
+      }
+      const hasJobSourceEntry = Boolean(
+        document.querySelector(userSetExpectJobEntriesSelector)
+        || document.querySelector(recommendJobEntrySelector)
+      )
+      const hasRecommendState = Boolean(
+        document.querySelector('.job-list-container .rec-job-list')
+        || document.querySelector('.recommend-result-job .job-empty-wrapper')
+      )
+      return hasJobSourceEntry && hasRecommendState
+    },
+    {
+      timeout: 30 * 1000,
+      polling: 250,
+    },
+    recommendJobPageUrl,
+    USER_SET_EXPECT_JOB_ENTRIES_SELECTOR,
+    RECOMMEND_JOB_ENTRY_SELECTOR,
+  )
+}
 
 let industryFilterCursorIndex = 0;
 const industryFilterExemption = JSON.parse(JSON.stringify(rawIndustryFilterExemption))
@@ -88,7 +208,7 @@ let puppeteer
 let StealthPlugin
 let LaodengPlugin
 let AnonymizeUaPlugin
-export async function initPuppeteer () {
+export async function initPuppeteer() {
   // production
   const importResult = await Promise.all(
     [
@@ -145,13 +265,13 @@ const strategyScopeOptionWhenMarkJobCityNotMatch = readConfigFile('boss.json').s
 
 // salary
 const expectSalaryLow = parseFloat(
-  !fieldsForUseCommonConfig.salary ? 
+  !fieldsForUseCommonConfig.salary ?
     readConfigFile('boss.json').expectSalaryLow
     :
     commonJobConditionConfig.expectSalaryLow
 ) || null
 const expectSalaryHigh = parseFloat(
-  !fieldsForUseCommonConfig.salary ? 
+  !fieldsForUseCommonConfig.salary ?
     readConfigFile('boss.json').expectSalaryHigh
     :
     commonJobConditionConfig.expectSalaryHigh
@@ -300,6 +420,44 @@ const blockCompanyNameRegExp = (() => {
   }
 })()
 const blockCompanyNameRegMatchStrategy = readConfigFile('boss.json').blockCompanyNameRegMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+const cityMode = readConfigFile('boss.json').cityMode ?? 'soft'
+const reliabilityProtection = readConfigFile('boss.json').reliabilityProtection ?? {}
+const combinedMatching = readConfigFile('boss.json').combinedMatching ?? null
+const searchKeywordDegradation = readConfigFile('boss.json').searchKeywordDegradation ?? {}
+const isReliabilityProtectionEnabled = reliabilityProtection?.enabled === true
+const isSearchKeywordDegradationEnabled = searchKeywordDegradation?.enabled === true
+const runtimeEvaluationConfig = createEvaluationConfig({
+  expectCityList,
+  expectCityNotMatchStrategy,
+  strategyScopeOptionWhenMarkJobCityNotMatch,
+  expectSalaryLow,
+  expectSalaryHigh,
+  expectSalaryCalculateWay,
+  expectSalaryNotMatchStrategy,
+  strategyScopeOptionWhenMarkSalaryNotMatch,
+  expectWorkExpList,
+  expectWorkExpNotMatchStrategy,
+  strategyScopeOptionWhenMarkJobWorkExpNotMatch,
+  expectJobNameRegExpStr,
+  expectJobTypeRegExpStr,
+  expectJobDescRegExpStr,
+  jobDetailRegExpMatchLogic,
+  jobNotMatchStrategy,
+  blockCompanyNameRegExp,
+  blockCompanyNameRegMatchStrategy,
+  markAsNotActiveSelectedTimeRange,
+  jobNotActiveStrategy,
+  cityMode,
+  combinedMatching
+})
+const runtimeProtectionManager = createRuntimeProtectionManager({
+  strictCityMode: cityMode === 'strict',
+  targetCityList: expectCityList,
+  unreliableThreshold: reliabilityProtection?.unreliableThreshold ?? 5,
+  unreliableAction: reliabilityProtection?.actionOnThreshold ?? 'skipSource',
+  keywordDegradationThreshold: searchKeywordDegradation?.degradationThreshold ?? 10,
+  keywordDegradationAction: searchKeywordDegradation?.actionOnDegradation ?? 'skipKeyword'
+})
 
 /**
  * @type { import('puppeteer').Browser }
@@ -314,7 +472,7 @@ const blockBossNotNewChat = new Set()
 const blockBossNotActive = new Set()
 const blockJobNotSuit = new Set()
 
-async function markJobAsNotSuitInRecommendPage (reasonCode) {
+async function markJobAsNotSuitInRecommendPage(reasonCode) {
   /**
    * @type {{chosenReasonInUi?: { code: number, text: string}}}
    */
@@ -339,12 +497,12 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
       }
     )).json())?.zpData?.result ?? [];
     const reasonCodeToTextMap = await readStorageFile('job-not-suit-reason-code-to-text-cache.json')
-    for(const it of rawReasonResData) {
+    for (const it of rawReasonResData) {
       reasonCodeToTextMap[it.code] = it.text?.content ?? ''
     }
     await writeStorageFile('job-not-suit-reason-code-to-text-cache.json', reasonCodeToTextMap)
     await sleepWithRandomDelay(2000)
-    const chooseReasonDialogProxy = await(async() => {
+    const chooseReasonDialogProxy = await (async () => {
       const alls = await page.$$('.zp-dialog-wrap.zp-feedback-dialog')
       return alls?.[alls.length - 1]
     })()
@@ -449,7 +607,7 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
   return result
 }
 
-export function testIfJobTitleOrDescriptionSuit (jobInfo, matchLogic) {
+export function testIfJobTitleOrDescriptionSuit(jobInfo, matchLogic) {
   let isJobNameSuit = matchLogic === JobDetailRegExpMatchLogic.SOME ? false : true
   try {
     if (expectJobNameRegExpStr.trim()) {
@@ -482,7 +640,7 @@ export function testIfJobTitleOrDescriptionSuit (jobInfo, matchLogic) {
   }
 }
 
-async function setFilterCondition (selectedFilters) {
+async function setFilterCondition(selectedFilters) {
   const {
     cityList = [],
     salaryList = [],
@@ -509,7 +667,7 @@ async function setFilterCondition (selectedFilters) {
     }).join('，'))
   }
   console.log('----------------------------')
-  for(let i = 0; i < placeholderTexts.length; i++) {
+  for (let i = 0; i < placeholderTexts.length; i++) {
     const placeholderText = placeholderTexts[i]
     const filterDropdownProxy = await (async () => {
       const jsHandle = (await page.evaluateHandle((placeholderText) => {
@@ -518,7 +676,7 @@ async function setFilterCondition (selectedFilters) {
         }
         else {
           const filterBar = document.querySelector('.page-jobs-main .filter-condition-inner')
-          const dropdownEntry = filterBar.__vue__.$children.find(it => it.placeholder === placeholderText)
+          const dropdownEntry = filterBar?.__vue__?.$children?.find(it => it.placeholder === placeholderText)
           return dropdownEntry?.$el
         }
       }, placeholderText))?.asElement();
@@ -534,14 +692,42 @@ async function setFilterCondition (selectedFilters) {
       const onPageSelectedCity = filterDropdownCssList.includes('active') ? (await filterDropdownProxy.evaluate(el => el.textContent.trim())) : null
       if (!onPageSelectedCity && !currentFilterConditions.length) {
         continue
+      } else if (!currentFilterConditions.length) {
+        await filterDropdownProxy?.click()
+        await page.waitForFunction(() => {
+          const dialogEl = document.querySelector('.city-select-dialog')
+          return dialogEl && window.getComputedStyle(dialogEl).display !== 'none'
+        })
+        const cleared = await page.evaluate(() => {
+          const textSet = ['全国', '不限', '清空', '重置']
+          const isVisible = (el) => {
+            if (!el) {
+              return false
+            }
+            const rect = el.getBoundingClientRect()
+            const style = window.getComputedStyle(el)
+            return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden'
+          }
+          const candidates = [...document.querySelectorAll('.city-select-dialog *')].filter((el) => {
+            const text = el.textContent?.trim()
+            return textSet.includes(text) && isVisible(el)
+          })
+          const target = candidates[0]
+          if (!target) {
+            return false
+          }
+          target.click()
+          return true
+        })
+        if (cleared) {
+          await sleepWithRandomDelay(800)
+          continue
+        }
+        continue
       } else if (onPageSelectedCity === (currentFilterConditions[0] ?? null)) {
         continue
       } else {
-        if (!currentFilterConditions.length) {
-          const clearButtonHandle = await page.$(`.page-jobs-main .filter-condition-inner [ka="empty-filter"]`)
-          await clearButtonHandle.click()
-        }
-        else {
+        if (currentFilterConditions.length) {
           await filterDropdownProxy?.click()
           await page.waitForFunction(() => {
             const dialogEl = document.querySelector('.city-select-dialog')
@@ -610,7 +796,7 @@ async function setFilterCondition (selectedFilters) {
             })
           )).map(it => it.replace(optionKaPrefix, '')).map(Number)
           if (placeholderText !== '薪资待遇') {
-            for(let i = 0; i < activeOptionValues.length; i++) {
+            for (let i = 0; i < activeOptionValues.length; i++) {
               let activeValue
               if (placeholderText === '公司行业') {
                 activeValue = industryFilterConditionsMapByIndex[activeOptionValues[i]]?.code
@@ -632,7 +818,7 @@ async function setFilterCondition (selectedFilters) {
               return !activeOptionValues.includes(it)
             }
           })
-          for(let j = 0; j < conditionToCheck.length; j++) {
+          for (let j = 0; j < conditionToCheck.length; j++) {
             let optionValue
             if (placeholderText === '公司行业') {
               optionValue = industryFilterConditionCodeToIndexMap[conditionToCheck[j]]
@@ -671,20 +857,25 @@ async function setFilterCondition (selectedFilters) {
   }
 }
 
-async function toRecommendPage (hooks) {
+async function toRecommendPage(hooks) {
   let userInfoPromise = page.waitForResponse((response) => {
-      if (response.url().startsWith('https://www.zhipin.com/wapi/zpuser/wap/getUserInfo.json')) {
-        return true
-      }
-      return false
-    }, { timeout: 120 * 1000 }).then((res) => {
-      return res.json()
-    })
+    if (response.url().startsWith('https://www.zhipin.com/wapi/zpuser/wap/getUserInfo.json')) {
+      return true
+    }
+    return false
+  }, { timeout: 120 * 1000 }).then((res) => {
+    return res.json()
+  })
   page.goto(recommendJobPageUrl, { timeout: 1 * 1000 }).catch(e => { void e })
   await sleep(3000)
   await page.waitForFunction(() => {
     return document.readyState === 'complete'
   }, { timeout: 120 * 1000 })
+  if (isSecurityCheckUrl(page.url())) {
+    await waitForManualSecurityRecovery({
+      tag: 'afterInitialNavigation'
+    })
+  }
   if (
     page.url().startsWith('https://www.zhipin.com/web/common/403.html') ||
     page.url().startsWith('https://www.zhipin.com/web/common/error.html')
@@ -716,14 +907,16 @@ async function toRecommendPage (hooks) {
       case 'recommend': {
         computedSourceList.push({
           type: source.type,
+          keyword: null,
+          runtimeProtectionKey: source.type,
           selector: RECOMMEND_JOB_ENTRY_SELECTOR,
-          async getIsCurrentActiveSource () {
+          async getIsCurrentActiveSource() {
             return await page.evaluate(
               ({ RECOMMEND_JOB_ENTRY_SELECTOR }) => {
-                return document.querySelector(RECOMMEND_JOB_ENTRY_SELECTOR).classList.contains('active')
+                return document.querySelector(RECOMMEND_JOB_ENTRY_SELECTOR)?.classList?.contains('active') ?? false
               }, {
-                RECOMMEND_JOB_ENTRY_SELECTOR
-              }
+              RECOMMEND_JOB_ENTRY_SELECTOR
+            }
             )
           },
           async setToActiveSource() {
@@ -741,18 +934,20 @@ async function toRecommendPage (hooks) {
         allExpectJobEntryHandles.forEach((it, index) => {
           computedSourceList.push({
             type: source.type,
+            keyword: null,
+            runtimeProtectionKey: `${source.type}:${index}`,
             selector: `${USER_SET_EXPECT_JOB_ENTRIES_SELECTOR}:nth-child(${index + 1})`,
-            async getIsCurrentActiveSource () {
+            async getIsCurrentActiveSource() {
               return await page.evaluate(
                 ({
                   USER_SET_EXPECT_JOB_ENTRIES_SELECTOR,
                   index
                 }) => {
-                  return document.querySelector(`${USER_SET_EXPECT_JOB_ENTRIES_SELECTOR}:nth-child(${index + 1})`).classList.contains('active')
+                  return document.querySelector(`${USER_SET_EXPECT_JOB_ENTRIES_SELECTOR}:nth-child(${index + 1})`)?.classList?.contains('active') ?? false
                 }, {
-                  USER_SET_EXPECT_JOB_ENTRIES_SELECTOR,
-                  index
-                }
+                USER_SET_EXPECT_JOB_ENTRIES_SELECTOR,
+                index
+              }
               )
             },
             async setToActiveSource() {
@@ -768,7 +963,9 @@ async function toRecommendPage (hooks) {
       case 'search': {
         computedSourceList.push({
           type: source.type,
-          async getIsCurrentActiveSource () {
+          keyword: source.keyword?.trim() || null,
+          runtimeProtectionKey: `${source.type}:${source.keyword?.trim() || ''}`,
+          async getIsCurrentActiveSource() {
             const elHandle = await page.$(`.page-jobs-main`)
             const currentKeyWord = await elHandle?.evaluate((el) => {
               return el?.__vue__?.formData?.query
@@ -798,13 +995,70 @@ async function toRecommendPage (hooks) {
   }
 
   let currentSourceIndex = 0
+  const isSourceBlockedByRuntimeProtection = (source) => {
+    if (!source) {
+      return true
+    }
+    return (
+      (isReliabilityProtectionEnabled &&
+        runtimeProtectionManager.isSourceDegraded(
+          source.runtimeProtectionKey ?? source.type
+        )) ||
+      (isSearchKeywordDegradationEnabled &&
+        source.keyword &&
+        runtimeProtectionManager.isKeywordDegraded(source.keyword))
+    )
+  }
+  const getNextSourceIndex = ({ excludeCurrent = false } = {}) => {
+    if (!computedSourceList.length) {
+      return -1
+    }
+    for (let offset = 1; offset <= computedSourceList.length; offset++) {
+      const candidateIndex = (currentSourceIndex + offset) % computedSourceList.length
+      if (excludeCurrent && candidateIndex === currentSourceIndex) {
+        continue
+      }
+      const candidateSource = computedSourceList[candidateIndex]
+      if (!isSourceBlockedByRuntimeProtection(candidateSource)) {
+        return candidateIndex
+      }
+    }
+    return -1
+  }
+  const moveToNextSource = async ({
+    excludeCurrent = false,
+    stopRunReason = null
+  } = {}) => {
+    const nextSourceIndex = getNextSourceIndex({ excludeCurrent })
+    if (nextSourceIndex < 0) {
+      throw new Error(
+        `RUNTIME_PROTECTION_STOP_RUN:${stopRunReason ?? 'No available source remains after runtime protection degradation.'}`
+      )
+    }
+
+    if (nextSourceIndex <= currentSourceIndex) {
+      hooks.noPositionFoundForCurrentJob?.call()
+      hooks.noPositionFoundAfterTraverseAllJob?.call()
+      await sleep((20 + 30 * Math.random()) * 1000)
+      await Promise.all([
+        page.goto(`https://www.zhipin.com/web/geek/jobs`),
+        page.waitForNavigation()
+      ])
+      currentSourceIndex = nextSourceIndex
+      return
+    }
+
+    hooks.noPositionFoundForCurrentJob?.call()
+    await sleep((10 + 15 * Math.random()) * 1000)
+    currentSourceIndex = nextSourceIndex
+  }
   afterPageLoad: while (true) {
     // check set security question tip modal
     let setSecurityQuestionTipModelProxy
     try {
       setSecurityQuestionTipModelProxy = await page.waitForSelector('.dialog-wrap.dialog-account-safe', { timeout: 3 * 1000 })
     }
-    catch(err) {
+    catch (err) {
       console.log(`cannot find set security question tip modal, just continue`)
     }
     if (
@@ -822,88 +1076,122 @@ async function toRecommendPage (hooks) {
     const filterConditions =
       combineRecommendJobFilterType === CombineRecommendJobFilterType.STATIC_COMBINE
         ? formatStaticCombineFilters(staticCombineRecommendJobFilterConditions)
-          : combineFiltersWithConstraintsGenerator(anyCombineRecommendJobFilter)
+        : combineFiltersWithConstraintsGenerator(anyCombineRecommendJobFilter)
     let expectJobList
     let filterConditionIndex = -1
     iterateFilterCondition: for (
       const filterCondition of filterConditions
     ) {
+      const currentSource = computedSourceList[currentSourceIndex]
+      if (isReliabilityProtectionEnabled) {
+        runtimeProtectionManager.setCurrentSource(
+          currentSource?.runtimeProtectionKey ?? currentSource?.type ?? 'unknown'
+        )
+      }
+      if (isSearchKeywordDegradationEnabled) {
+        runtimeProtectionManager.setCurrentKeyword(currentSource?.keyword ?? null)
+      }
+      if (isSourceBlockedByRuntimeProtection(currentSource)) {
+        await moveToNextSource({
+          excludeCurrent: true,
+          stopRunReason: 'No available source remains after runtime protection degraded the current source.'
+        })
+        continue afterPageLoad
+      }
       filterConditionIndex++
       console.log(`current filter condition index to apply: ${filterConditionIndex}`, JSON.stringify(filterCondition))
-      findInCurrentFilterCondition: while(true) {
+      findInCurrentFilterCondition: while (true) {
         await sleepWithRandomDelay(2500)
-
-        await Promise.all([
-          Promise.race([
-            page.waitForSelector(USER_SET_EXPECT_JOB_ENTRIES_SELECTOR),
-            page.waitForSelector(RECOMMEND_JOB_ENTRY_SELECTOR),
-          ]),
-          Promise.race([
-            page.waitForSelector(".job-list-container .rec-job-list"),
-            page.waitForSelector(".recommend-result-job .job-empty-wrapper")
-          ])
-        ])
-        // await page.click(USER_SET_EXPECT_JOB_ENTRIES_SELECTOR)
-        await sleep(3000)
-        let onPageCurrentSourceIndex = -1
-        for (let i=0; i < computedSourceList.length; i++) {
-          const computedSource = computedSourceList[i]
-          if (await computedSource.getIsCurrentActiveSource()) {
-            onPageCurrentSourceIndex = i
-            break
-          }
-        }
-        if (
-          (
-            combineRecommendJobFilterType === CombineRecommendJobFilterType.STATIC_COMBINE && filterCondition === null
-          )
-          ||
-          (
-            combineRecommendJobFilterType === CombineRecommendJobFilterType.ANY_COMBINE &&
-            isSkipEmptyConditionForCombineRecommendJobFilter &&
-            Object.keys(filterCondition).length &&
-            Object.keys(filterCondition).every(k => !filterCondition[k]?.length)
-          )
-        ) {
-          sleep(4000)
-          continue iterateFilterCondition
-        }
-        expectJobList = await page.evaluate(`document.querySelector('.c-expect-select')?.__vue__?.expectList`)
-        if (onPageCurrentSourceIndex === currentSourceIndex) {
-          // first navigation and can immediately start chat (recommend job)
-        } else {
-          await computedSourceList[currentSourceIndex].setToActiveSource()
-          await page.waitForResponse(
-            response => {
-              if (
-                response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/pc/recommend/job/list.json') ||
-                response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/search/joblist.json')
-              ) {
-                return true
-              }
-              return false
+        try {
+          throwIfSecurityCheckTriggered('beforeWaitRecommendPageReady')
+          await waitForRecommendPageReady()
+          throwIfSecurityCheckTriggered('afterWaitRecommendPageReady')
+          // await page.click(USER_SET_EXPECT_JOB_ENTRIES_SELECTOR)
+          await sleep(3000)
+          let onPageCurrentSourceIndex = -1
+          for (let i = 0; i < computedSourceList.length; i++) {
+            const computedSource = computedSourceList[i]
+            if (await computedSource.getIsCurrentActiveSource()) {
+              onPageCurrentSourceIndex = i
+              break
             }
-          );
-          await storeStorage(page).catch(() => void 0)
-          await sleepWithRandomDelay(2000)
-          await waitForSageTimeOrJustContinue({
-            tag: 'afterJobSourceChosen',
-            hooks
+          }
+          throwIfSecurityCheckTriggered('afterSourceIndexCheck')
+          if (
+            (
+              combineRecommendJobFilterType === CombineRecommendJobFilterType.STATIC_COMBINE && filterCondition === null
+            )
+            ||
+            (
+              combineRecommendJobFilterType === CombineRecommendJobFilterType.ANY_COMBINE &&
+              isSkipEmptyConditionForCombineRecommendJobFilter &&
+              Object.keys(filterCondition).length &&
+              Object.keys(filterCondition).every(k => !filterCondition[k]?.length)
+            )
+          ) {
+            sleep(4000)
+            continue iterateFilterCondition
+          }
+          expectJobList = await page.evaluate(`document.querySelector('.c-expect-select')?.__vue__?.expectList`)
+          if (onPageCurrentSourceIndex === currentSourceIndex) {
+            // first navigation and can immediately start chat (recommend job)
+          } else {
+            await computedSourceList[currentSourceIndex].setToActiveSource()
+            await page.waitForResponse(
+              response => {
+                if (
+                  response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/pc/recommend/job/list.json') ||
+                  response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/search/joblist.json')
+                ) {
+                  return true
+                }
+                return false
+              }
+            );
+            await storeStorage(page).catch(() => void 0)
+            await sleepWithRandomDelay(2000)
+            await waitForSageTimeOrJustContinue({
+              tag: 'afterJobSourceChosen',
+              hooks
+            })
+          }
+          throwIfSecurityCheckTriggered('beforeApplyFilterCondition')
+          await sleepWithRandomDelay(1500)
+          await setFilterCondition(filterCondition)
+          throwIfSecurityCheckTriggered('afterApplyFilterCondition')
+          await sleep(1500) // TODO: accurately check if job list request sent and response received after set condition
+          await page.waitForFunction(() => {
+            return !document.querySelector('.job-recommend-result .job-rec-loading')
           })
+          throwIfSecurityCheckTriggered('afterRecommendLoading')
+        } catch (err) {
+          if (
+            (err instanceof Error && err.message.includes('SECURITY_CHECK_TRIGGERED'))
+            || (
+              err instanceof Error
+              && err.message.includes('Waiting failed')
+              && isSecurityCheckUrl(page?.url?.() ?? '')
+            )
+          ) {
+            await waitForManualSecurityRecovery({
+              tag: err instanceof Error ? err.message : 'waitForRecommendPageReady'
+            })
+            continue findInCurrentFilterCondition
+          }
+          if (isIgnorablePageLifecycleError(err)) {
+            console.warn('[toRecommendPage] Page lifecycle changed while applying filter condition, retry current condition.')
+            await waitForRecommendPageReady().catch(() => void 0)
+            continue findInCurrentFilterCondition
+          }
+          throw err
         }
-        await sleepWithRandomDelay(1500)
-        await setFilterCondition(filterCondition)
-        await sleep(1500) // TODO: accurately check if job list request sent and response received after set condition
-        await page.waitForFunction(() => {
-          return !document.querySelector('.job-recommend-result .job-rec-loading')
-        })
         try {
           const { targetJobIndex, targetJobData } = await new Promise(async (resolve, reject) => {
             try {
               let requestNextPagePromiseWithResolver = null
               page.on(
                 'request',
-                function reqHandler (request) {
+                function reqHandler(request) {
                   if (
                     request.url().startsWith('https://www.zhipin.com/wapi/zpgeek/pc/recommend/job/list.json') ||
                     request.url().startsWith('https://www.zhipin.com/wapi/zpgeek/search/joblist.json')
@@ -920,7 +1208,7 @@ async function toRecommendPage (hooks) {
 
                     page.on(
                       'response',
-                      function resHandler (response) {
+                      function resHandler(response) {
                         if (response.request() === request) {
                           requestNextPagePromiseWithResolver?.resolve()
                           page.off(resHandler)
@@ -931,137 +1219,45 @@ async function toRecommendPage (hooks) {
                 }
               )
               // job list
-              let  recommendJobListElProxy
+              let recommendJobListElProxy
               try {
-                recommendJobListElProxy= await page.waitForSelector('.job-list-container .rec-job-list', { timeout: 5 * 1000 })
-              } catch {}
-              if (!recommendJobListElProxy){
+                recommendJobListElProxy = await page.waitForSelector('.job-list-container .rec-job-list', { timeout: 5 * 1000 })
+              } catch { }
+              if (!recommendJobListElProxy) {
+                throwIfSecurityCheckTriggered('recommendJobListMissing')
                 await hooks.encounterEmptyRecommendJobList?.promise({
                   pageQuery: await page.evaluate(() => new URL(location.href).searchParams.toString())
                 })
                 throw new Error('CANNOT_FIND_EXCEPT_JOB_IN_THIS_FILTER_CONDITION')
               }
               let jobListData = []
-              async function updateJobListData () {
+              async function updateJobListData() {
                 jobListData = await page.evaluate(`document.querySelector('.page-jobs-main')?.__vue__?.jobList`)
-                // due to city can get from list immediately
-                // so just set those job which city is not suit to blockJobNotSuit
-                // to skip view detail
-
-                // skip invalid salaryData (兼职、日结、实习 etc)
                 jobListData.forEach(it => {
-                  const salaryData = parseSalary(it.salaryDesc)
-                  if (!salaryData.high || !salaryData.low) {
+                  const skipInfo = evaluateJobForListSkip(it, runtimeEvaluationConfig)
+                  if (skipInfo.shouldSkip) {
                     blockJobNotSuit.add(it.encryptJobId)
                   }
                 })
-                if (
-                  (
-                    expectCityNotMatchStrategy === MarkAsNotSuitOp.NO_OP && 
-                    Array.isArray(expectCityList) &&
-                    expectCityList.length
-                  ) ||
-                  (
-                    expectWorkExpNotMatchStrategy === MarkAsNotSuitOp.NO_OP && 
-                    Array.isArray(expectWorkExpList) &&
-                    expectWorkExpList.length
-                  ) ||
-                  (
-                    strategyScopeOptionWhenMarkSalaryNotMatch === MarkAsNotSuitOp.NO_OP &&
-                    isSalaryFilterEnabled
-                  )
-                ) {
-                  console.log(`add job city not suit into blockJobNotSuit set`)
-                  for (const it of jobListData) {
-                    if (!expectCityList.includes(it.cityName)) {
-                      blockJobNotSuit.add(it.encryptJobId)
-                    }
-                  }
-                }
               }
               await updateJobListData()
 
               let hasReachLastPage = false
               let targetJobIndex = -1
               let targetJobData, selectedJobData // they show be same; one is from list, another is from detail
-              function checkIfSalarySuit(salaryDesc) {
-                const salaryData = parseSalary(salaryDesc)
-                if (expectSalaryCalculateWay === SalaryCalculateWay.MONTH_SALARY) {
-                  let ourSalaryInterval = [expectSalaryLow ?? null, expectSalaryHigh ?? null]
-                  if (ourSalaryInterval.every(it => !isNaN(parseFloat(it)))) {
-                    ourSalaryInterval = ourSalaryInterval.sort((a, b) => a - b)
-                  }
-                  const theirSalaryInterval = [salaryData.low ?? null, salaryData.high ?? null]
-                  return hasIntersection(theirSalaryInterval, ourSalaryInterval)
-                }
-                else if (expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE) {
-                  const salaryDataMonth = salaryData.month || 12
-                  let ourSalaryInterval = [expectSalaryLow ?? null, expectSalaryHigh ?? null]
-                  if (ourSalaryInterval.every(it => !isNaN(parseFloat(it)))) {
-                    ourSalaryInterval = ourSalaryInterval.sort((a, b) => a - b)
-                  }
-                  const theirSalaryInterval = [salaryData.low ?? null, salaryData.high ?? null].map(
-                    it =>
-                      it === null ? null : (it * salaryDataMonth / 10)
-                  )
-                  return hasIntersection(theirSalaryInterval, ourSalaryInterval)
-                }
-                return true
-              }
-              function getTempTargetJobIndexToCheckDetail () {
+              function getTempTargetJobIndexToCheckDetail() {
                 return jobListData.findIndex(it => {
+                  const listSkipInfo = evaluateJobForListSkip(it, runtimeEvaluationConfig)
+                  const companyMatched = enableCompanyAllowList ?
+                    [...expectCompanySet].find(
+                      name => it.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
+                    ) :
+                    true
                   return !blockBossNotNewChat.has(it.encryptBossId) &&
                     !blockBossNotActive.has(it.encryptBossId) &&
                     !blockJobNotSuit.has(it.encryptJobId) &&
                     (
-                      (
-                        enableCompanyAllowList ?
-                          [...expectCompanySet].find(
-                            name => it.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
-                          )
-                          :
-                          true
-                      ) || (
-                        // enter job detail to mark as not suit for city filter
-                        (
-                          Array.isArray(expectCityList) &&
-                          expectCityList.length &&
-                          [
-                            MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
-                            MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
-                          ].includes(expectCityNotMatchStrategy) &&
-                          strategyScopeOptionWhenMarkJobCityNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB
-                        ) ? !expectCityList.includes(it.cityName) : false
-                      ) || (
-                        // enter job detail to mark as not suit for work exp filter
-                        (
-                          Array.isArray(expectWorkExpList) &&
-                          expectWorkExpList.length &&
-                          [
-                            MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
-                            MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
-                          ].includes(expectWorkExpNotMatchStrategy) &&
-                          strategyScopeOptionWhenMarkJobWorkExpNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB
-                        ) ? !expectWorkExpList.includes(it.jobExperience) : false
-                      ) || (
-                        // enter job detail to mark as not suit for salary filter
-                        (
-                          isSalaryFilterEnabled &&
-                          [
-                            MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
-                            MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
-                          ].includes(expectSalaryNotMatchStrategy) &&
-                          strategyScopeOptionWhenMarkSalaryNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB
-                        ) ? !checkIfSalarySuit(it.salaryDesc) : false
-                      ) || (
-                        // enter job detail to mark as not suit for company name filter
-                        !!blockCompanyNameRegExp &&
-                        blockCompanyNameRegExp.test(it.brandName?.toLowerCase?.() ?? '') &&
-                          [
-                            MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
-                            MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
-                          ].includes(blockCompanyNameRegMatchStrategy)
-                      )
+                      companyMatched || listSkipInfo.shouldEnterDetail
                     )
                 })
               }
@@ -1084,7 +1280,7 @@ async function toRecommendPage (hooks) {
                     !hasReachLastPage
                   ) {
                     scrolledHeight += increase
-                    await page.mouse.wheel({deltaY: increase});
+                    await page.mouse.wheel({ deltaY: increase });
                     await sleep(100)
                     await requestNextPagePromiseWithResolver?.promise
                     hasReachLastPage = await page.evaluate(`
@@ -1150,9 +1346,57 @@ async function toRecommendPage (hooks) {
                   selectedJobData = await page.evaluate('document.querySelector(".page-jobs-main").__vue__.currentJob')
                   // save the job detail info
                   await hooks.jobDetailIsGetFromRecommendList?.promise(targetJobData)
+                  if (isSearchKeywordDegradationEnabled) {
+                    runtimeProtectionManager.recordJobSeen()
+                  }
+
+                  const currentListJobData = jobListData[tempTargetJobIndexToCheckDetail]
+                  if (isReliabilityProtectionEnabled) {
+                    const reliabilityCheckResult = runtimeProtectionManager.validateJobReliability(
+                      currentListJobData,
+                      selectedJobData,
+                      targetJobData
+                    )
+                    if (!reliabilityCheckResult.isReliable) {
+                      const currentSource = computedSourceList[currentSourceIndex]
+                      blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                      if (isSearchKeywordDegradationEnabled) {
+                        runtimeProtectionManager.recordJobRejected()
+                      }
+                      runtimeProtectionManager.recordUnreliableResult(
+                        currentSource?.runtimeProtectionKey ?? currentSource?.type ?? 'unknown',
+                        reliabilityCheckResult.rejectReasons
+                      )
+                      if (runtimeProtectionManager.shouldStopRun()) {
+                        throw new Error(`RUNTIME_PROTECTION_STOP_RUN:${runtimeProtectionManager.getStopRunReason() ?? 'unknown'}`)
+                      }
+                      if (
+                        currentSource?.runtimeProtectionKey &&
+                        runtimeProtectionManager.isSourceDegraded(currentSource.runtimeProtectionKey)
+                      ) {
+                        throw new Error('RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE')
+                      }
+                      if (
+                        isSearchKeywordDegradationEnabled &&
+                        runtimeProtectionManager.checkKeywordDegradation()
+                      ) {
+                        throw new Error('RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE')
+                      }
+                      continue continueFind
+                    }
+                  }
 
                   //#region collect not suit reasons
-                  const notSuitReasonIdToStrategyMap = {}
+                  const evaluationResult = evaluateJobEligibility(
+                    targetJobData,
+                    runtimeEvaluationConfig,
+                    {
+                      selectedJobData
+                    }
+                  )
+                  const notSuitReasonIdToStrategyMap = {
+                    ...(evaluationResult.strategyMap ?? {})
+                  }
                   const notSuitConditionHandleMap = {
                     async companyName() {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
@@ -1190,7 +1434,7 @@ async function toRecommendPage (hooks) {
                               jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
                             }
                           )
-                        } catch(err) {
+                        } catch (err) {
                           console.log(`mark boss inactive failed`, err)
                         }
                       }
@@ -1232,7 +1476,7 @@ async function toRecommendPage (hooks) {
                               jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
                             }
                           )
-                        } catch(err) {
+                        } catch (err) {
                           console.log(`mark boss inactive failed`, err)
                         }
                       }
@@ -1273,7 +1517,7 @@ async function toRecommendPage (hooks) {
                               jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
                             }
                           )
-                        } catch(err) {
+                        } catch (err) {
                           console.log(`mark job city not suit failed`, err)
                         }
                       }
@@ -1314,7 +1558,7 @@ async function toRecommendPage (hooks) {
                               jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
                             }
                           )
-                        } catch(err) {
+                        } catch (err) {
                           console.log(`mark job work exp not suit failed`, err)
                         }
                       }
@@ -1356,7 +1600,7 @@ async function toRecommendPage (hooks) {
                               jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
                             }
                           )
-                        } catch(err) {
+                        } catch (err) {
                           console.log(`mark job detail not suit failed`, err)
                         }
                       }
@@ -1400,70 +1644,58 @@ async function toRecommendPage (hooks) {
                               jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
                             }
                           )
-                        } catch(err) {
+                        } catch (err) {
                           console.log(`mark job salary not suit failed`, err)
                         }
                       }
                     }
                   }
 
-                  if (
-                    !!blockCompanyNameRegExp && blockCompanyNameRegExp.test(selectedJobData.brandName ?? '')
-                  ) {
-                    notSuitReasonIdToStrategyMap.companyName = blockCompanyNameRegMatchStrategy
-                  }
-                  //#region
-                  // null
-                  // 刚刚活跃 // 今日活跃 // 昨日活跃 // 3日内活跃 // 本周活跃 // 2周内活跃
-                  // 本月活跃 // 2月内活跃 // 3月内活跃 // 4月内活跃 // 5月内活跃 // 近半年活跃 // 半年前活跃
-                  //#endregion
-                  const indexOfActiveText = activeDescList.indexOf(targetJobData.bossInfo.activeTimeDesc)
-                  if (
-                    markAsNotActiveSelectedTimeRange > 0 &&
-                    indexOfActiveText > 0 && indexOfActiveText <= markAsNotActiveSelectedTimeRange
-                  ) {
-                    // click prevent recommend button
-                    notSuitReasonIdToStrategyMap.active = jobNotActiveStrategy
-                  }
-                  if (
-                    (Array.isArray(expectCityList) && expectCityList.length) && !expectCityList.includes(selectedJobData.cityName)
-                  ) {
-                    notSuitReasonIdToStrategyMap.city = expectCityNotMatchStrategy
-                  }
-                  if (
-                    (Array.isArray(expectWorkExpList) && expectWorkExpList.length) && !expectWorkExpList.includes(selectedJobData.jobExperience)
-                  ) {
-                    notSuitReasonIdToStrategyMap.workExp = expectWorkExpNotMatchStrategy
-                  }
-                  if (
-                    !testIfJobTitleOrDescriptionSuit(targetJobData.jobInfo, jobDetailRegExpMatchLogic)
-                  ) {
-                    notSuitReasonIdToStrategyMap.jobDetail = jobNotMatchStrategy
-                  }
-                  if (
-                    !checkIfSalarySuit(selectedJobData.salaryDesc)
-                  ) {
-                    notSuitReasonIdToStrategyMap.salary = expectSalaryNotMatchStrategy
-                  }
-                  // #endregion
                   console.log('not suit reason and related strategy: ', notSuitReasonIdToStrategyMap)
 
                   // #region execute mark logic
                   // 1. find the one mark on Boss
                   const markOnBossCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS)
                   if (markOnBossCondition) {
+                    if (isSearchKeywordDegradationEnabled) {
+                      runtimeProtectionManager.recordJobRejected()
+                    }
+                    if (
+                      isSearchKeywordDegradationEnabled &&
+                      runtimeProtectionManager.checkKeywordDegradation()
+                    ) {
+                      throw new Error('RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE')
+                    }
                     await notSuitConditionHandleMap[markOnBossCondition]()
                     continue continueFind
                   }
                   // 2. if there is no condition to mark Boss, then find the one mark on local db
                   const markOnLocalDbCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL)
                   if (markOnLocalDbCondition) {
+                    if (isSearchKeywordDegradationEnabled) {
+                      runtimeProtectionManager.recordJobRejected()
+                    }
+                    if (
+                      isSearchKeywordDegradationEnabled &&
+                      runtimeProtectionManager.checkKeywordDegradation()
+                    ) {
+                      throw new Error('RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE')
+                    }
                     await notSuitConditionHandleMap[markOnLocalDbCondition]()
                     continue continueFind
                   }
                   // 3.
                   const noOpCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.NO_OP)
                   if (noOpCondition) {
+                    if (isSearchKeywordDegradationEnabled) {
+                      runtimeProtectionManager.recordJobRejected()
+                    }
+                    if (
+                      isSearchKeywordDegradationEnabled &&
+                      runtimeProtectionManager.checkKeywordDegradation()
+                    ) {
+                      throw new Error('RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE')
+                    }
                     await notSuitConditionHandleMap[noOpCondition]()
                     continue continueFind
                   }
@@ -1504,7 +1736,7 @@ async function toRecommendPage (hooks) {
                   targetJobData
                 }
               )
-            } catch(err) {
+            } catch (err) {
               reject(err)
             }
           })
@@ -1544,6 +1776,9 @@ async function toRecommendPage (hooks) {
               }
             )
             blockBossNotNewChat.add(targetJobData.jobInfo.encryptUserId)
+            if (isSearchKeywordDegradationEnabled) {
+              runtimeProtectionManager.recordJobGreeted()
+            }
 
             await storeStorage(page).catch(() => void 0)
             await sleepWithRandomDelay(1500)
@@ -1584,7 +1819,7 @@ async function toRecommendPage (hooks) {
             }
             else if (
               res.zpData.bizCode === 1 &&
-              res.zpData.bizData?.chatRemindDialog?.blockLevel === 0 && 
+              res.zpData.bizData?.chatRemindDialog?.blockLevel === 0 &&
               (
                 res.zpData.bizData?.chatRemindDialog?.content === `今日沟通人数已达上限，请明天再试` ||
                 /明天再来/.test(res.zpData.bizData?.chatRemindDialog?.content)
@@ -1623,7 +1858,18 @@ async function toRecommendPage (hooks) {
                 hooks.errorEncounter?.call([err.message, err.stack].join('\n'))
                 throw err
               }
+              case 'RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE': {
+                await moveToNextSource({
+                  excludeCurrent: true,
+                  stopRunReason: 'No available source remains after runtime protection degraded the current source.'
+                })
+                continue afterPageLoad
+              }
               default: {
+                if (err.message.startsWith('RUNTIME_PROTECTION_STOP_RUN:')) {
+                  hooks.errorEncounter?.call(err.message)
+                  throw err
+                }
                 hooks.errorEncounter?.call([err.message, err.stack].join('\n'))
                 throw err
               }
@@ -1639,23 +1885,14 @@ async function toRecommendPage (hooks) {
     if (
       currentSourceIndex + 1 >= computedSourceList.length
     ) {
-      hooks.noPositionFoundForCurrentJob?.call()
-      hooks.noPositionFoundAfterTraverseAllJob?.call()
-      await sleep((20 + 30 * Math.random()) * 1000)
-      await Promise.all([
-        page.goto(`https://www.zhipin.com/web/geek/jobs`),
-        page.waitForNavigation()
-      ])
-      currentSourceIndex = 0
+      await moveToNextSource()
     } else {
-      hooks.noPositionFoundForCurrentJob?.call()
-      await sleep((10 + 15 * Math.random()) * 1000)
-      currentSourceIndex += 1
+      await moveToNextSource()
     }
   }
 }
 
-export async function mainLoop (hooks) {
+export async function mainLoop(hooks) {
   if (!puppeteer) {
     await initPuppeteer()
   }
@@ -1669,13 +1906,16 @@ export async function mainLoop (hooks) {
       }
     })
     hooks.puppeteerLaunched?.call(browser)
+    try {
+      (await import('node:fs')).writeFileSync('F:\\Git\\geekgeekrun\\ops\\browser_ws.txt', browser.wsEndpoint())
+    } catch (e) { }
     page = (await browser.pages())[0]
     hooks.pageGotten?.call(page)
     //set cookies
     const bossCookies = readStorageFile('boss-cookies.json')
     const bossLocalStorage = readStorageFile('boss-local-storage.json')
     await hooks.cookieWillSet?.promise(bossCookies)
-    for(let i = 0; i < bossCookies.length; i++){
+    for (let i = 0; i < bossCookies.length; i++) {
       await page.setCookie(bossCookies[i]);
     }
     await setDomainLocalStorage(browser, localStoragePageUrl, bossLocalStorage)
@@ -1699,20 +1939,20 @@ export async function mainLoop (hooks) {
   }
 }
 
-export async function closeBrowserWindow () {
+export async function closeBrowserWindow() {
   browser?.close()
   const browserProcess = browser?.process()
   if (browserProcess) {
     try {
       process.kill(browserProcess.pid)
     }
-    catch {}
+    catch { }
   }
   browser = null
   page = null
 }
 
-async function storeStorage (page) {
+async function storeStorage(page) {
   const [
     cookies, localStorage
   ] = await Promise.all([

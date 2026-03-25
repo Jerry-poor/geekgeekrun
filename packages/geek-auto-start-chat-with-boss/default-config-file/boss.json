@@ -20,6 +20,14 @@
   "expectCityList": [],
   "expectCityNotMatchStrategy": 3,
   "strategyScopeOptionWhenMarkJobCityNotMatch": 2,
+  "expectSalaryLow": null,
+  "expectSalaryHigh": null,
+  "expectSalaryCalculateWay": 1,
+  "expectSalaryNotMatchStrategy": 3,
+  "strategyScopeOptionWhenMarkSalaryNotMatch": 2,
+  "expectWorkExpList": [],
+  "expectWorkExpNotMatchStrategy": 3,
+  "strategyScopeOptionWhenMarkJobWorkExpNotMatch": 2,
   "jobDetailRegExpMatchLogic": 1,
   "autoReminder": {
     "throttleIntervalMinutes": 10,
@@ -40,5 +48,38 @@
   "sageTimeOpTimes": 100,
   "sageTimePauseMinute": 15,
   "blockCompanyNameRegExpStr": "",
-  "fieldsForUseCommonConfig": {}
+  "blockCompanyNameRegMatchStrategy": 3,
+  "fieldsForUseCommonConfig": {},
+  "cityMode": "soft",
+  "reliabilityProtection": {
+    "enabled": false,
+    "unreliableThreshold": 10,
+    "actionOnThreshold": "skipSource"
+  },
+  "combinedMatching": {
+    "enabled": false,
+    "includeKeywords": {
+      "title": [],
+      "positionType": [],
+      "description": []
+    },
+    "excludeKeywords": {
+      "title": [],
+      "positionType": [],
+      "description": []
+    },
+    "synonymGroups": [],
+    "scoreThreshold": 1,
+    "fieldWeights": {
+      "title": 1,
+      "positionType": 1,
+      "description": 1,
+      "regex": 0.5
+    }
+  },
+  "searchKeywordDegradation": {
+    "enabled": false,
+    "degradationThreshold": 10,
+    "actionOnDegradation": "skipKeyword"
+  }
 }

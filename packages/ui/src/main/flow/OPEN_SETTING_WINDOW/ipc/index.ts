@@ -47,7 +47,7 @@ import { RequestSceneEnum } from '../../../features/llm-request-log'
 import { checkUpdateForUi } from '../../../features/updater'
 import gtag from '../../../utils/gtag'
 import { daemonEE, sendToDaemon } from '../connect-to-daemon'
-import { runCommon } from '../../../features/run-common'
+import { runCommon, runCommonWithOptions } from '../../../features/run-common'
 import { loginWithCookieAssistant } from '../../../features/login-with-cookie-assistant'
 import { configWithBrowserAssistant } from '../../../features/config-with-browser-assistant'
 import {
@@ -60,7 +60,7 @@ import { waitForCommonJobConditionDone } from '../../../features/common-job-cond
 import { ensureConfigFileExist } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 
 export default function initIpc() {
-  ipcMain.handle('save-config-file-from-ui', async (ev, payload) => {
+  ipcMain.handle('save-config-file-from-ui', async (_ev, payload) => {
     payload = JSON.parse(payload)
     ensureConfigFileExist()
 
@@ -176,6 +176,21 @@ export default function initIpc() {
       bossConfig.fieldsForUseCommonConfig = payload.fieldsForUseCommonConfig
     }
 
+    if (hasOwn(payload, 'cityMode')) {
+      bossConfig.cityMode = payload.cityMode
+      // clean up legacy field - runtime now derives strict mode from cityMode
+      delete bossConfig.isStrictCityMode
+    }
+    if (hasOwn(payload, 'reliabilityProtection')) {
+      bossConfig.reliabilityProtection = payload.reliabilityProtection
+    }
+    if (hasOwn(payload, 'combinedMatching')) {
+      bossConfig.combinedMatching = payload.combinedMatching
+    }
+    if (hasOwn(payload, 'searchKeywordDegradation')) {
+      bossConfig.searchKeywordDegradation = payload.searchKeywordDegradation
+    }
+
     promiseArr.push(writeConfigFile('boss.json', bossConfig))
 
     if (hasOwn(payload, 'expectCompanies')) {
@@ -187,7 +202,7 @@ export default function initIpc() {
     return await Promise.all(promiseArr)
   })
 
-  ipcMain.handle('run-geek-auto-start-chat-with-boss', async (ev) => {
+  ipcMain.handle('run-geek-auto-start-chat-with-boss', async () => {
     const mode = 'geekAutoStartWithBossMain'
     const { runRecordId } = await runCommon({ mode })
     daemonEE.on('message', function handler(message) {
@@ -204,6 +219,21 @@ export default function initIpc() {
   ipcMain.handle('run-read-no-reply-auto-reminder', async () => {
     const mode = 'readNoReplyAutoReminderMain'
     const { runRecordId } = await runCommon({ mode })
+    daemonEE.on('message', function handler(message) {
+      if (message.workerId !== mode) {
+        return
+      }
+      if (message.type === 'worker-exited') {
+        mainWindow?.webContents.send('worker-exited', message)
+      }
+    })
+    return { runRecordId }
+  })
+
+  ipcMain.handle('run-boss-resume-sync', async (_, payload: { attachmentFilePath: string }) => {
+    const mode = 'bossResumeSyncMain'
+    const extraArgs = [`--attachment-file-path=${payload?.attachmentFilePath ?? ''}`]
+    const { runRecordId } = await runCommonWithOptions({ mode, extraArgs })
     daemonEE.on('message', function handler(message) {
       if (message.workerId !== mode) {
         return
@@ -267,6 +297,33 @@ export default function initIpc() {
 
     await p
     mainWindow?.webContents.send('read-no-reply-auto-reminder-stopped')
+  })
+
+  ipcMain.handle('stop-boss-resume-sync', async () => {
+    mainWindow?.webContents.send('boss-resume-sync-stopping')
+    const p = new Promise((resolve) => {
+      daemonEE.on('message', function handler(message) {
+        if (message.workerId !== 'bossResumeSyncMain') {
+          return
+        }
+        if (message.type === 'worker-exited') {
+          daemonEE.off('message', handler)
+          resolve(undefined)
+        }
+      })
+    })
+    await sendToDaemon(
+      {
+        type: 'stop-worker',
+        workerId: 'bossResumeSyncMain'
+      },
+      {
+        needCallback: true
+      }
+    )
+
+    await p
+    mainWindow?.webContents.send('boss-resume-sync-stopped')
   })
 
   ipcMain.handle('get-task-manager-list', async () => {

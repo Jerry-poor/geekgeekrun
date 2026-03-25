@@ -84,6 +84,27 @@
           <QuestionFilled w-1em h-1em mr10px />
         </el-tooltip>
       </RouterLink>
+      <RouterLink to="./BossResumeSync">
+        附件简历更新
+        <el-tooltip placement="right" :enterable="false">
+          <template #content>
+            <div w-420px>
+              <div>
+                从 Boss 顶栏右上角“简历”进入，在右侧“附件管理”卡片里先删旧附件，再上传新文件。
+              </div>
+              <br />
+              <div>流程</div>
+              <ol m0 pl2em>
+                <li>点击顶部导航中的“简历”入口进入简历页</li>
+                <li>在右侧“附件管理”卡片中找到旧附件简历行</li>
+                <li>点击该行最右侧三点菜单，执行删除</li>
+                <li>点击“附件管理”卡片右上角“+”，选择本地 PDF / DOC / DOCX 简历文件并上传</li>
+              </ol>
+            </div>
+          </template>
+          <QuestionFilled w-1em h-1em mr10px />
+        </el-tooltip>
+      </RouterLink>
       <a href="javascript:void(0)" @click="handleClickLaunchBossLogin">
         编辑登录凭据<TopRight w-1em h-1em mr10px />
       </a>

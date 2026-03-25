@@ -1,6 +1,20 @@
 "use strict";
 
 const { PuppeteerExtraPlugin } = require("puppeteer-extra-plugin");
+
+function isIgnorablePageLifecycleError(err) {
+  const message = err instanceof Error
+    ? `${err.message}\n${err.stack ?? ""}`
+    : String(err);
+  return [
+    "Session closed",
+    "TargetCloseError",
+    "Most likely the page has been closed",
+    "Node with given id does not belong to the document",
+    "Cannot find context with specified id",
+  ].some((fragment) => message.includes(fragment));
+}
+
 async function handle(p) {
   await p.evaluateOnNewDocument(() => {
     (() => {
@@ -119,6 +133,10 @@ async function handle(p) {
         "function registerNativeSource() { [native code] }",
       );
     })();
+  }).catch((err) => {
+    if (!isIgnorablePageLifecycleError(err)) {
+      throw err;
+    }
   });
 }
 

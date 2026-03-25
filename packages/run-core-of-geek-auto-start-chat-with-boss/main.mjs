@@ -1,5 +1,5 @@
 import DingtalkPlugin from '@geekgeekrun/dingtalk-plugin/index.mjs'
-import { mainLoop, closeBrowserWindow } from '@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs'
+import { mainLoop, closeBrowserWindow, waitForManualSecurityRecovery } from '@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs'
 import {
   SyncHook,
   AsyncSeriesHook
@@ -18,11 +18,12 @@ import SqlitePluginModule from '@geekgeekrun/sqlite-plugin'
 const {
   default: SqlitePlugin
 } = SqlitePluginModule
+import { buildCompanySummary, formatCompanySummaryText } from './reporting.mjs'
 
 const rerunInterval = (() => {
   let v = Number(process.env.MAIN_BOSSGEEKGO_RERUN_INTERVAL)
   if (isNaN(v)) {
-    v = 3000
+    v = 10000
   }
 
   return v
@@ -53,8 +54,10 @@ const main = async () => {
     cookieWillSet: new SyncHook(['cookies']),
     userInfoResponse: new AsyncSeriesHook(['userInfo']),
     mainFlowWillLaunch: new AsyncSeriesHook(['args']),
+    jobDetailIsGetFromRecommendList: new AsyncSeriesHook(['payload']),
     newChatWillStartup: new AsyncSeriesHook(['positionInfoDetail']),
     newChatStartup: new AsyncSeriesHook(['positionInfoDetail', 'chatRunningContext']),
+    jobMarkedAsNotSuit: new AsyncSeriesHook(['positionInfoDetail', 'context']),
     noPositionFoundForCurrentJob: new SyncHook(),
     noPositionFoundAfterTraverseAllJob: new SyncHook(),
     errorEncounter: new SyncHook(['errorInfo']),
@@ -63,7 +66,24 @@ const main = async () => {
     sageTimeExit: new AsyncSeriesHook(['args'])
   }
   initPlugins(hooks)
-  await hooks.daemonInitialized.callAsync()
+  await hooks.daemonInitialized.promise()
+
+  const summaryEveryMs = Number(process.env.GGR_SUMMARY_EVERY_MS ?? 5 * 60 * 1000)
+  const summaryWindowMs = Number(process.env.GGR_SUMMARY_WINDOW_MS ?? summaryEveryMs)
+  if (!Number.isNaN(summaryEveryMs) && summaryEveryMs > 0) {
+    setInterval(
+      () => {
+        try {
+          const summary = buildCompanySummary({ windowMs: summaryWindowMs })
+          console.log(formatCompanySummaryText(summary))
+        } catch (e) {
+          console.log(`[Summary ${new Date().toISOString()}] ERROR: ${e?.message ?? String(e)}`)
+        }
+      },
+      summaryEveryMs,
+    ).unref()
+  }
+
   while (true) {
     try {
       await mainLoop(hooks)
@@ -79,6 +99,18 @@ const main = async () => {
         }
         if (err.message.includes('ACCESS_IS_DENIED')) {
           process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ACCESS_IS_DENIED)
+          break
+        }
+        if (err.message.includes('SECURITY_CHECK_TRIGGERED')) {
+          console.error(err.message)
+          await waitForManualSecurityRecovery({
+            tag: 'mainLoopFallback'
+          })
+          continue
+        }
+        if (err.message.includes('Timed out waiting for any selector')) {
+          console.error('Page layout appears to have changed. Exiting instead of restarting the browser loop.')
+          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.PAGE_LAYOUT_CHANGED)
           break
         }
       }

@@ -57,6 +57,10 @@ const runMode = commandlineArgs['mode']
       runEntry()
       break
     }
+    case 'bossResumeSyncMain': {
+      await import('./flow/BOSS_RESUME_SYNC_MAIN/index')
+      break
+    }
     case 'launchDaemon': {
       await import('./flow/LAUNCH_DAEMON')
       break
@@ -77,6 +81,15 @@ const runMode = commandlineArgs['mode']
       app.dock?.hide()
       await launchDaemon()
       const { isAlreadyRunning } = await runCommon({ mode: 'readNoReplyAutoReminderMain' })
+      if (isAlreadyRunning) {
+        process.exit(0)
+      }
+      break
+    }
+    case 'bossResumeSync': {
+      app.dock?.hide()
+      await launchDaemon()
+      const { isAlreadyRunning } = await runCommon({ mode: 'bossResumeSyncMain' })
       if (isAlreadyRunning) {
         process.exit(0)
       }

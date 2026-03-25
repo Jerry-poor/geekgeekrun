@@ -1655,6 +1655,120 @@
               </div>
             </div>
           </el-card>
+          <el-card class="config-section">
+            <div font-size-16px mb-10px>
+              Phase 1 增强配置
+              <el-tooltip effect="light" placement="bottom-start">
+                <template #content>
+                  <div>
+                    Phase 1 新增的增强配置，用于提高职位匹配的准确性和可靠性。<br />
+                    默认保持关闭状态，不影响现有行为。
+                  </div>
+                </template>
+                <el-button type="text" font-size-12px
+                  ><span><QuestionFilled w-1em h-1em mr2px /></span>这些配置是什么？</el-button
+                >
+              </el-tooltip>
+            </div>
+            <el-form-item mb0>
+              <div font-size-14px mb8px>城市筛选模式</div>
+              <el-select v-model="formContent.cityMode" w-200px>
+                <el-option label="宽松模式 (soft) - 当前行为" value="soft" />
+                <el-option label="严格模式 (strict) - 提前过滤非目标城市" value="strict" />
+              </el-select>
+            </el-form-item>
+            <el-form-item mb0>
+              <div font-size-14px mb8px>可靠性保护</div>
+              <el-checkbox v-model="formContent.reliabilityProtection.enabled">
+                启用可靠性保护
+              </el-checkbox>
+              <div v-if="formContent.reliabilityProtection.enabled" mt8px pl-1em>
+                <div>
+                  不可靠结果阈值：
+                  <el-input-number
+                    v-model="formContent.reliabilityProtection.unreliableThreshold"
+                    :min="1"
+                    :max="100"
+                    :step="1"
+                    controls-position="right"
+                  />
+                  次
+                </div>
+                <div mt8px>
+                  达到阈值时：
+                  <el-select v-model="formContent.reliabilityProtection.actionOnThreshold" w-200px>
+                    <el-option label="跳过当前来源" value="skipSource" />
+                    <el-option label="停止运行" value="stopRun" />
+                  </el-select>
+                </div>
+              </div>
+            </el-form-item>
+            <el-form-item mb0>
+              <div font-size-14px mb8px>搜索关键词降级</div>
+              <el-checkbox v-model="formContent.searchKeywordDegradation.enabled">
+                启用关键词降级
+              </el-checkbox>
+              <div v-if="formContent.searchKeywordDegradation.enabled" mt8px pl-1em>
+                <div>
+                  降级阈值：
+                  <el-input-number
+                    v-model="formContent.searchKeywordDegradation.degradationThreshold"
+                    :min="1"
+                    :max="100"
+                    :step="1"
+                    controls-position="right"
+                  />
+                  次低质量结果后跳过
+                </div>
+                <div mt8px>
+                  达到阈值时：
+                  <el-select
+                    v-model="formContent.searchKeywordDegradation.actionOnDegradation"
+                    w-200px
+                  >
+                    <el-option label="跳过当前关键词" value="skipKeyword" />
+                    <el-option label="停止运行" value="stopRun" />
+                  </el-select>
+                </div>
+              </div>
+            </el-form-item>
+            <el-form-item mb0>
+              <div font-size-14px mb8px>组合匹配</div>
+              <el-checkbox v-model="formContent.combinedMatching.enabled">
+                启用组合匹配
+              </el-checkbox>
+              <div v-if="formContent.combinedMatching.enabled" mt8px pl-1em>
+                <div>
+                  <div font-size-12px mb4px>包含关键词 (逗号分隔)</div>
+                  <el-input
+                    v-model="combinedMatchingIncludeTitleText"
+                    type="textarea"
+                    :autosize="{ minRows: 2 }"
+                    placeholder="职位名称关键词"
+                  />
+                </div>
+                <div mt8px>
+                  <div font-size-12px mb4px>排除关键词 (逗号分隔)</div>
+                  <el-input
+                    v-model="combinedMatchingExcludeTitleText"
+                    type="textarea"
+                    :autosize="{ minRows: 2 }"
+                    placeholder="需要排除的关键词"
+                  />
+                </div>
+                <div mt8px>
+                  <div font-size-12px mb4px>匹配阈值</div>
+                  <el-input-number
+                    v-model="formContent.combinedMatching.scoreThreshold"
+                    :min="0"
+                    :max="10"
+                    :step="0.5"
+                    controls-position="right"
+                  />
+                </div>
+              </div>
+            </el-form-item>
+          </el-card>
         </el-form>
       </div>
       <div class="bg-#f8f8f8 pb10px pt10px">
@@ -1782,19 +1896,16 @@ const formContent = ref({
   jobNotMatchStrategy: MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
   jobNotActiveStrategy: MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
   markAsNotActiveSelectedTimeRange: 7,
-  // city
   expectCityList: [],
   expectCityNotMatchStrategy: MarkAsNotSuitOp.NO_OP,
   strategyScopeOptionWhenMarkJobCityNotMatch:
     StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB,
-  // salary
   expectSalaryCalculateWay: SalaryCalculateWay.MONTH_SALARY,
   expectSalaryNotMatchStrategy: MarkAsNotSuitOp.NO_OP,
   strategyScopeOptionWhenMarkSalaryNotMatch:
     StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB,
   expectSalaryLow: null,
   expectSalaryHigh: null,
-  // work exp
   expectWorkExpList: [],
   expectWorkExpNotMatchStrategy: MarkAsNotSuitOp.NO_OP,
   strategyScopeOptionWhenMarkJobWorkExpNotMatch:
@@ -1813,7 +1924,90 @@ const formContent = ref({
   sageTimePauseMinute: 15,
   blockCompanyNameRegExpStr: '',
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
-  fieldsForUseCommonConfig: {}
+  fieldsForUseCommonConfig: {},
+  cityMode: 'soft',
+  reliabilityProtection: {
+    enabled: false,
+    unreliableThreshold: 10,
+    actionOnThreshold: 'skipSource'
+  },
+  combinedMatching: {
+    enabled: false,
+    includeKeywords: {
+      title: [] as string[],
+      positionType: [] as string[],
+      description: [] as string[]
+    },
+    excludeKeywords: {
+      title: [] as string[],
+      positionType: [] as string[],
+      description: [] as string[]
+    },
+    synonymGroups: [] as string[][],
+    scoreThreshold: 1,
+    fieldWeights: {
+      title: 1,
+      positionType: 1,
+      description: 1,
+      regex: 0.5
+    }
+  },
+  searchKeywordDegradation: {
+    enabled: false,
+    degradationThreshold: 10,
+    actionOnDegradation: 'skipKeyword'
+  }
+})
+
+const normalizeKeywordList = (value) => {
+  if (Array.isArray(value)) {
+    return value.map((it) => `${it ?? ''}`.trim()).filter(Boolean)
+  }
+  if (typeof value === 'string') {
+    return value
+      .split(/,|，/)
+      .map((it) => it.trim())
+      .filter(Boolean)
+  }
+  return []
+}
+
+const normalizeCombinedMatchingConfig = (value: any = {}) => {
+  return {
+    enabled: value?.enabled === true,
+    includeKeywords: {
+      title: normalizeKeywordList(value?.includeKeywords?.title),
+      positionType: normalizeKeywordList(value?.includeKeywords?.positionType),
+      description: normalizeKeywordList(value?.includeKeywords?.description)
+    },
+    excludeKeywords: {
+      title: normalizeKeywordList(value?.excludeKeywords?.title),
+      positionType: normalizeKeywordList(value?.excludeKeywords?.positionType),
+      description: normalizeKeywordList(value?.excludeKeywords?.description)
+    },
+    synonymGroups: Array.isArray(value?.synonymGroups) ? value.synonymGroups : [],
+    scoreThreshold: value?.scoreThreshold ?? 1,
+    fieldWeights: {
+      title: value?.fieldWeights?.title ?? 1,
+      positionType: value?.fieldWeights?.positionType ?? 1,
+      description: value?.fieldWeights?.description ?? 1,
+      regex: value?.fieldWeights?.regex ?? 0.5
+    }
+  }
+}
+
+const combinedMatchingIncludeTitleText = computed({
+  get: () => normalizeKeywordList(formContent.value.combinedMatching.includeKeywords.title).join(', '),
+  set: (value) => {
+    formContent.value.combinedMatching.includeKeywords.title = normalizeKeywordList(value)
+  }
+})
+
+const combinedMatchingExcludeTitleText = computed({
+  get: () => normalizeKeywordList(formContent.value.combinedMatching.excludeKeywords.title).join(', '),
+  set: (value) => {
+    formContent.value.combinedMatching.excludeKeywords.title = normalizeKeywordList(value)
+  }
 })
 
 const anyCombineBossRecommendFilterHasCondition = computed(() => {
@@ -1978,6 +2172,23 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
   formContent.value.fieldsForUseCommonConfig =
     res.config['boss.json']?.fieldsForUseCommonConfig ?? {}
 
+  formContent.value.cityMode = res.config['boss.json']?.cityMode ?? 'soft'
+  formContent.value.reliabilityProtection =
+    res.config['boss.json']?.reliabilityProtection ?? {
+      enabled: false,
+      unreliableThreshold: 10,
+      actionOnThreshold: 'skipSource'
+    }
+  formContent.value.combinedMatching = normalizeCombinedMatchingConfig(
+    res.config['boss.json']?.combinedMatching
+  )
+  formContent.value.searchKeywordDegradation =
+    res.config['boss.json']?.searchKeywordDegradation ?? {
+      enabled: false,
+      degradationThreshold: 10,
+      actionOnDegradation: 'skipKeyword'
+    }
+
   commonJobConditionConfig.value = {
     expectJobNameRegExpStr:
       res.config['common-job-condition-config.json']?.expectJobNameRegExpStr ?? '',
@@ -2111,6 +2322,9 @@ const handleSubmit = async () => {
     return
   }
   const clonedFormContent = JSON.parse(JSON.stringify(formContent.value))
+  clonedFormContent.combinedMatching = normalizeCombinedMatchingConfig(
+    clonedFormContent.combinedMatching
+  )
   clonedFormContent.jobSourceList = formatJobSourceFormValueToConfig(
     clonedFormContent.__jobSourceList
   )
@@ -2170,6 +2384,9 @@ const handleSave = async () => {
     return
   }
   const clonedFormContent = JSON.parse(JSON.stringify(formContent.value))
+  clonedFormContent.combinedMatching = normalizeCombinedMatchingConfig(
+    clonedFormContent.combinedMatching
+  )
   clonedFormContent.jobSourceList = formatJobSourceFormValueToConfig(
     clonedFormContent.__jobSourceList
   )
