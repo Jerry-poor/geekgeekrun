@@ -32,7 +32,33 @@ const fs = require('fs')
 const { tmpdir } = require('os')
 const { randomUUID } = require('crypto')
 
-const ipcWritePipe = fs.createWriteStream(null, { fd: 3 })
+let ipcWritePipe = null
+try {
+  ipcWritePipe = fs.createWriteStream(null, { fd: 3 })
+  ipcWritePipe.on('error', (err) => {
+    console.error('守护进程握手管道不可用:', err?.message ?? err)
+    ipcWritePipe = null
+  })
+} catch (err) {
+  ipcWritePipe = null
+}
+
+function writeLauncherHandshake(message) {
+  if (!ipcWritePipe || ipcWritePipe.destroyed || typeof ipcWritePipe.write !== 'function') {
+    return
+  }
+  try {
+    ipcWritePipe.write(JSON.stringify(message), (err) => {
+      if (err) {
+        console.error('守护进程握手写入失败:', err?.message ?? err)
+        ipcWritePipe = null
+      }
+    })
+  } catch (err) {
+    console.error('守护进程握手写入异常:', err?.message ?? err)
+    ipcWritePipe = null
+  }
+}
 let ipcSocketName = process.env.GEEKGEEKRUND_PIPE_NAME
 if (!ipcSocketName) {
   process.env.GEEKGEEKRUND_PIPE_NAME = `geekgeekrun-d_${randomUUID()}`
@@ -47,6 +73,7 @@ const userProcessClients = new Set(); // GUI客户端连接集合
 const stoppedWorkers = new Set(); // 被用户主动停止的workerId集合，用于防止竞态条件
 const pidToProcessInfoMap = new Map()
 const socketToWorkerIdSetMap = new WeakMap()
+const pendingWorkerRpcMap = new Map()
 
 // 创建TCP服务器
 const server = net.createServer((socket) => {
@@ -85,6 +112,7 @@ const server = net.createServer((socket) => {
 
   socket.on('close', () => {
     console.log('客户端已断开连接');
+    const isUserProcessClient = userProcessClients.has(socket);
     // 清理GUI客户端连接
     userProcessClients.delete(socket);
     // 清理工具进程连接
@@ -95,9 +123,11 @@ const server = net.createServer((socket) => {
       }
     }
     const workerIdSet = socketToWorkerIdSetMap.get(socket) || new Set()
-    ;[...workerIdSet].forEach(workerId => {
-      stopWorker(workerId);
-    })
+    if (!isUserProcessClient) {
+      ;[...workerIdSet].forEach(workerId => {
+        stopWorker(workerId);
+      })
+    }
   });
 });
 
@@ -126,6 +156,9 @@ function handleMessage(socket, message) {
 
   const workerId = message.workerId;
   const workerInfo = workers.get(workerId);
+  if (workerId && workerInfo && !userProcessClients.has(socket)) {
+    workerInfo.socket = socket;
+  }
   switch (message.type) {
     // 从工具进程发送的消息（数据、心跳、截图等）
     case 'check-should-exit': {
@@ -162,6 +195,49 @@ function handleMessage(socket, message) {
           console.error('缓存 worker 截图信息失败:', e);
         }
       }
+      return
+    }
+    case 'worker-rpc-register': {
+      if (!workerInfo) {
+        sendResponse(socket, _callbackUuid, {
+          _isError: true,
+          error: `worker ${workerId} is not running`
+        })
+        return
+      }
+      workerInfo.socket = socket
+      sendResponse(socket, _callbackUuid, {
+        success: true,
+        workerId
+      })
+      return
+    }
+    case 'worker-rpc-response': {
+      const rpcRequestId = message.rpcRequestId
+      const pending = pendingWorkerRpcMap.get(rpcRequestId)
+      if (!pending) {
+        return
+      }
+      pendingWorkerRpcMap.delete(rpcRequestId)
+      if (pending.timer) {
+        clearTimeout(pending.timer)
+      }
+      if (message.error) {
+        sendResponse(pending.socket, pending.callbackUuid, {
+          _isError: true,
+          error: message.error,
+          details: message.details,
+          workerId: pending.workerId,
+          method: pending.method
+        })
+        return
+      }
+      sendResponse(pending.socket, pending.callbackUuid, {
+        success: true,
+        workerId: pending.workerId,
+        method: pending.method,
+        data: message.data
+      })
       return
     }
 
@@ -220,6 +296,48 @@ function handleMessage(socket, message) {
       });
       return
     }
+    case 'worker-rpc': {
+      if (!workerInfo) {
+        sendResponse(socket, _callbackUuid, {
+          _isError: true,
+          error: `worker ${workerId} is not running`
+        })
+        return
+      }
+      if (!workerInfo.socket || workerInfo.socket.destroyed) {
+        sendResponse(socket, _callbackUuid, {
+          _isError: true,
+          error: `worker ${workerId} is not connected`
+        })
+        return
+      }
+      const rpcRequestId = randomUUID()
+      const timeoutMs = Number(message.timeoutMs) > 0 ? Number(message.timeoutMs) : 15000
+      const timer = setTimeout(() => {
+        pendingWorkerRpcMap.delete(rpcRequestId)
+        sendResponse(socket, _callbackUuid, {
+          _isError: true,
+          error: `worker rpc timeout after ${timeoutMs}ms`,
+          workerId,
+          method: message.method
+        })
+      }, timeoutMs)
+      pendingWorkerRpcMap.set(rpcRequestId, {
+        socket,
+        callbackUuid: _callbackUuid,
+        workerId,
+        method: message.method,
+        timer
+      })
+      sendResponse(workerInfo.socket, null, {
+        type: 'worker-rpc',
+        workerId,
+        rpcRequestId,
+        method: message.method,
+        payload: message.payload ?? null
+      })
+      return
+    }
 
     default: {
       sendResponse(socket, _callbackUuid, { error: '未知的消息类型' });
@@ -259,6 +377,21 @@ function startWorker({ workerId, command, args, env }, restartCount = 0) {
 
   workerProcess.on('exit', (code, signal) => {
     console.log(`工具进程 ${workerId} 退出，代码: ${code}, 信号: ${signal}`);
+    for (const [rpcRequestId, pending] of pendingWorkerRpcMap.entries()) {
+      if (pending.workerId !== workerId) {
+        continue
+      }
+      if (pending.timer) {
+        clearTimeout(pending.timer)
+      }
+      pendingWorkerRpcMap.delete(rpcRequestId)
+      sendResponse(pending.socket, pending.callbackUuid, {
+        _isError: true,
+        error: `worker ${workerId} exited before rpc completed`,
+        workerId,
+        method: pending.method
+      })
+    }
     const workerInfo = pidToProcessInfoMap.get(workerProcess.pid)
     if (workerInfo) {
       pidToProcessInfoMap.delete(workerProcess.pid)
@@ -345,6 +478,21 @@ function startWorker({ workerId, command, args, env }, restartCount = 0) {
 // 停止工具进程
 function stopWorker(workerId) {
   const workerInfo = workers.get(workerId);
+  for (const [rpcRequestId, pending] of pendingWorkerRpcMap.entries()) {
+    if (pending.workerId !== workerId) {
+      continue
+    }
+    if (pending.timer) {
+      clearTimeout(pending.timer)
+    }
+    pendingWorkerRpcMap.delete(rpcRequestId)
+    sendResponse(pending.socket, pending.callbackUuid, {
+      _isError: true,
+      error: `worker ${workerId} stopped before rpc completed`,
+      workerId,
+      method: pending.method
+    })
+  }
   
   // 无论workerInfo是否存在，都添加到停止列表，防止竞态条件
   stoppedWorkers.add(workerId);
@@ -441,18 +589,12 @@ function sendResponse(socket, _callbackUuid, response) {
 // 启动服务器
 new Promise((resolve, reject) => {
   server.once('error', (err) => {
-    ipcWritePipe.write(
-      JSON.stringify({ type: 'DAEMON_FATAL', error: err }),
-      (err) => void err
-    )
+    writeLauncherHandshake({ type: 'DAEMON_FATAL', error: err })
     reject(err)
   })
   server.listen(ipcSocketPath, (err) => {
     console.log(`守护进程服务器运行在端口 ${ipcSocketPath}`);
-    ipcWritePipe.write(
-      JSON.stringify({ type: 'DAEMON_READY' }),
-      (err) => void err
-    )
+    writeLauncherHandshake({ type: 'DAEMON_READY' })
     if (!err) {
       resolve(true)
     }

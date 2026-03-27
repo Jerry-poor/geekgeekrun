@@ -36,6 +36,25 @@ const rerunInterval = (() => {
   return v
 })()
 
+function stringifyErrorWithCause(error: unknown): string {
+  if (error instanceof Error) {
+    const fragments = [error.stack || error.message]
+    let currentCause = (error as Error & { cause?: unknown }).cause
+    while (currentCause) {
+      if (currentCause instanceof Error) {
+        fragments.push(`Caused by: ${currentCause.stack || currentCause.message}`)
+        currentCause = (currentCause as Error & { cause?: unknown }).cause
+      } else {
+        fragments.push(`Caused by: ${String(currentCause)}`)
+        break
+      }
+    }
+    return fragments.join('\n')
+  }
+
+  return String(error)
+}
+
 const { groupRobotAccessToken: dingTalkAccessToken } = readConfigFile('dingtalk.json')
 
 const initPlugins = (hooks) => {
@@ -152,7 +171,7 @@ const runAutoChat = async () => {
         }
       }
       closeBrowserWindow?.()
-      console.error(err)
+      console.error('[Run core main] Unhandled error detail:\n' + stringifyErrorWithCause(err))
       const shouldExit = await checkShouldExit()
       if (shouldExit) {
         app.exit()
@@ -192,7 +211,7 @@ export const waitForProcessHandShakeAndRunAutoChat = async () => {
       runRecordId
     }
   })
-  runAutoChat()
+  await runAutoChat()
 }
 
 attachListenerForKillSelfOnParentExited()

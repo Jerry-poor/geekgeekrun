@@ -18,7 +18,9 @@ import {
   getCompanyLibrary,
   getJobLibrary,
   getJobHistoryByEncryptId,
-  getMarkAsNotSuitRecord
+  getMarkAsNotSuitRecord,
+  getConversationSessionList,
+  getConversationTurnLogList
 } from '../utils/db/index'
 import { PageReq } from '../../../../common/types/pagination'
 import { pipeWriteRegardlessError } from '../../utils/pipe'
@@ -245,6 +247,20 @@ export default function initIpc() {
     return { runRecordId }
   })
 
+  ipcMain.handle('run-boss-conversation-agent', async () => {
+    const mode = 'bossConversationAgentMain'
+    const { runRecordId } = await runCommon({ mode })
+    daemonEE.on('message', function handler(message) {
+      if (message.workerId !== mode) {
+        return
+      }
+      if (message.type === 'worker-exited') {
+        mainWindow?.webContents.send('worker-exited', message)
+      }
+    })
+    return { runRecordId }
+  })
+
   ipcMain.handle('stop-geek-auto-start-chat-with-boss', async () => {
     mainWindow?.webContents.send('geek-auto-start-chat-with-boss-stopping')
     const p = new Promise((resolve) => {
@@ -326,6 +342,33 @@ export default function initIpc() {
     mainWindow?.webContents.send('boss-resume-sync-stopped')
   })
 
+  ipcMain.handle('stop-boss-conversation-agent', async () => {
+    mainWindow?.webContents.send('boss-conversation-agent-stopping')
+    const p = new Promise((resolve) => {
+      daemonEE.on('message', function handler(message) {
+        if (message.workerId !== 'bossConversationAgentMain') {
+          return
+        }
+        if (message.type === 'worker-exited') {
+          daemonEE.off('message', handler)
+          resolve(undefined)
+        }
+      })
+    })
+    await sendToDaemon(
+      {
+        type: 'stop-worker',
+        workerId: 'bossConversationAgentMain'
+      },
+      {
+        needCallback: true
+      }
+    )
+
+    await p
+    mainWindow?.webContents.send('boss-conversation-agent-stopped')
+  })
+
   ipcMain.handle('get-task-manager-list', async () => {
     const result = await sendToDaemon(
       {
@@ -376,6 +419,15 @@ export default function initIpc() {
     const a = await getCompanyLibrary(payload)
     return a
   })
+  ipcMain.handle('get-conversation-session-list', async (ev, payload: PageReq) => {
+    return await getConversationSessionList(payload)
+  })
+  ipcMain.handle(
+    'get-conversation-turn-log-list',
+    async (ev, payload: PageReq & { sessionId?: number }) => {
+      return await getConversationTurnLogList(payload)
+    }
+  )
 
   let subProcessOfOpenBossSiteDefer: null | PromiseWithResolvers<ChildProcess> = null
   let subProcessOfOpenBossSite: null | ChildProcess = null

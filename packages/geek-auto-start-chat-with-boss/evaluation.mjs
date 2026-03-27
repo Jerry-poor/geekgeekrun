@@ -14,6 +14,7 @@ export const EvaluationRejectReason = {
   CITY_NOT_MATCH: 'city',
   WORK_EXP_NOT_MATCH: 'workExp',
   JOB_DETAIL_NOT_MATCH: 'jobDetail',
+  TECH_STACK_NOT_MATCH: 'techStack',
   SALARY_NOT_MATCH: 'salary',
   EXCLUSION_KEYWORD_HIT: 'exclusionKeyword',
   COMBINED_SCORE_BELOW_THRESHOLD: 'combinedScoreBelowThreshold'
@@ -66,7 +67,9 @@ export function createEvaluationConfig ({
   cityMode = 'soft',
 
   // combined matching
-  combinedMatching = null
+  combinedMatching = null,
+  searchSourceRequireTechStack = false,
+  searchSourceTechStackRegExpStr = ''
 } = {}) {
   return {
     expectCityList,
@@ -96,7 +99,9 @@ export function createEvaluationConfig ({
     jobNotActiveStrategy,
 
     cityMode,
-    combinedMatching
+    combinedMatching,
+    searchSourceRequireTechStack,
+    searchSourceTechStackRegExpStr
   }
 }
 
@@ -352,6 +357,23 @@ export function testIfJobTitleOrDescriptionSuit (jobInfo, config) {
   }
 }
 
+export function testIfJobDescriptionContainsTechStack (jobInfo, config) {
+  const {
+    searchSourceTechStackRegExpStr = ''
+  } = config
+
+  if (!searchSourceTechStackRegExpStr?.trim()) {
+    return true
+  }
+
+  try {
+    const regExp = new RegExp(searchSourceTechStackRegExpStr, 'im')
+    return regExp.test(jobInfo?.postDescription?.replace(/\n/g, '') ?? '')
+  } catch {
+    return true
+  }
+}
+
 // ─── Main Evaluation Entry Point ──────────────────────────────────────────────
 
 export function evaluateJobEligibility (jobData, config, context = {}) {
@@ -372,10 +394,15 @@ export function evaluateJobEligibility (jobData, config, context = {}) {
     markAsNotActiveSelectedTimeRange,
     jobNotActiveStrategy,
 
-    combinedMatching
+    combinedMatching,
+    searchSourceRequireTechStack,
+    searchSourceTechStackRegExpStr
   } = config
   
-  const { selectedJobData } = context
+  const {
+    selectedJobData,
+    currentSourceType
+  } = context
   
   const result = createEvaluationResult()
   const reasons = []
@@ -425,10 +452,24 @@ export function evaluateJobEligibility (jobData, config, context = {}) {
   // ── Matching: regex + combined ──
   const jobInfo = jobData?.jobInfo ?? jobData
   const regexResult = testIfJobTitleOrDescriptionSuit(jobInfo, config)
+  const requiresTechStackInSearch = (
+    currentSourceType === 'search'
+    && searchSourceRequireTechStack === true
+    && Boolean(searchSourceTechStackRegExpStr?.trim())
+  )
+  const techStackMatched = requiresTechStackInSearch
+    ? testIfJobDescriptionContainsTechStack(jobInfo, config)
+    : true
 
   const isCombinedMatchingEnabled = combinedMatching?.enabled === true
+
+  if (!techStackMatched) {
+    reasons.push(EvaluationRejectReason.TECH_STACK_NOT_MATCH)
+    signals.techStackNotMatch = true
+    strategyMap.jobDetail = jobNotMatchStrategy
+  }
   
-  if (isCombinedMatchingEnabled) {
+  if (isCombinedMatchingEnabled && techStackMatched) {
     // Combined matching mode: regex is one scoring signal, not the sole gate
     const combinedResult = computeCombinedMatchScore(jobInfo, combinedMatching, regexResult)
     const scoreThreshold = combinedMatching.scoreThreshold ?? 1
@@ -456,7 +497,7 @@ export function evaluateJobEligibility (jobData, config, context = {}) {
     }
     // Combined matching passed - also store score
     result.matchScore = combinedResult.score
-  } else {
+  } else if (techStackMatched) {
     // Legacy regex-only mode
     if (!regexResult) {
       reasons.push(EvaluationRejectReason.JOB_DETAIL_NOT_MATCH)

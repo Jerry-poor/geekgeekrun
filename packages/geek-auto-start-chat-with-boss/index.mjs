@@ -89,6 +89,74 @@ function stringifyErrorWithCause(err) {
   return fragments.join('\n')
 }
 
+async function getChatConfirmDiagnostics(page) {
+  try {
+    return await page.evaluate(() => {
+      const dialog = document.querySelector('.chat-block-dialog')
+      const footer = dialog?.querySelector('.chat-block-footer')
+      const buttonTexts = Array.from(
+        footer?.querySelectorAll('button, .zp-btn, [role="button"], .sure-btn, .cancel-btn') ?? []
+      )
+        .map(node => node?.textContent?.trim?.() ?? '')
+        .filter(Boolean)
+
+      return {
+        currentUrl: window.location.href,
+        dialogText: dialog?.textContent?.replace(/\s+/g, ' ')?.trim?.() ?? '',
+        buttonTexts,
+        hasDialog: Boolean(dialog),
+        hasFooter: Boolean(footer)
+      }
+    })
+  } catch (err) {
+    return {
+      readFailed: true,
+      error: stringifyErrorWithCause(err)
+    }
+  }
+}
+
+async function findContinueConfirmButton(page) {
+  const candidateSelectors = [
+    '.chat-block-dialog .chat-block-footer .sure-btn',
+    '.chat-block-dialog .chat-block-footer button',
+    '.chat-block-dialog .chat-block-footer .zp-btn',
+    '.chat-block-dialog button',
+    '.chat-block-dialog .zp-btn',
+  ]
+
+  for (const selector of candidateSelectors) {
+    const buttons = await page.$$(selector)
+    for (const button of buttons) {
+      try {
+        const buttonMeta = await button.evaluate((node) => {
+          const text = node?.textContent?.replace(/\s+/g, ' ')?.trim?.() ?? ''
+          const className = typeof node?.className === 'string' ? node.className : ''
+          return {
+            text,
+            className,
+            disabled: 'disabled' in node ? Boolean(node.disabled) : false,
+          }
+        })
+        if (buttonMeta.disabled) {
+          continue
+        }
+        if (
+          buttonMeta.text.includes('继续')
+          || buttonMeta.text.includes('确认')
+          || buttonMeta.className.includes('sure-btn')
+        ) {
+          return button
+        }
+      } catch {
+        continue
+      }
+    }
+  }
+
+  return null
+}
+
 function isIgnorablePageLifecycleError(err) {
   const message = stringifyErrorWithCause(err)
   return [
@@ -98,6 +166,9 @@ function isIgnorablePageLifecycleError(err) {
     'TargetCloseError',
     'Most likely the page has been closed',
     'Node with given id does not belong to the document',
+    'Attempted to use detached Frame',
+    'detached Frame',
+    'Runtime.callFunctionOn timed out',
   ].some(fragment => message.includes(fragment))
 }
 
@@ -120,17 +191,231 @@ function throwIfSecurityCheckTriggered(tag) {
   throw buildSecurityCheckError(currentUrl, tag)
 }
 
+const loginEntryUrl = 'https://www.zhipin.com/web/user/?ka=header-login'
+
+async function getLoginStatusSnapshot() {
+  if (!page || page.isClosed()) {
+    return {
+      apiResult: null,
+      isLoggedIn: false,
+      hasAnonymousUiHint: false,
+      currentUrl: ''
+    }
+  }
+
+  const [apiResult, bodyText] = await Promise.all([
+    page
+      .evaluate(async () => {
+        try {
+          const response = await fetch('/wapi/zpuser/wap/getUserInfo.json', {
+            credentials: 'include'
+          })
+          return await response.json()
+        } catch (err) {
+          return {
+            code: -1,
+            message: String(err)
+          }
+        }
+      })
+      .catch(() => ({ code: -1 })),
+    page.evaluate(() => document.body?.innerText ?? '').catch(() => '')
+  ])
+
+  const hasAnonymousUiHint = /登录\/注册|登录账号，查看更多好职位|立即登录/.test(bodyText)
+  return {
+    apiResult,
+    isLoggedIn: apiResult?.code === 0,
+    hasAnonymousUiHint,
+    currentUrl: page.url()
+  }
+}
+
+function isPuppeteerTimeoutError(err) {
+  if (!(err instanceof Error)) {
+    return false
+  }
+  return err.name === 'TimeoutError'
+    || err.message.includes('Timed out after waiting')
+    || err.message.includes('Waiting failed')
+}
+
+async function safeEvaluatePage(run, {
+  defaultValue = null,
+  label = 'page.evaluate'
+} = {}) {
+  try {
+    if (!page || page.isClosed()) {
+      return defaultValue
+    }
+    const result = await run()
+    return result ?? defaultValue
+  } catch (err) {
+    if (isIgnorablePageLifecycleError(err)) {
+      console.warn(`[${label}] ${stringifyErrorWithCause(err)}`)
+      return defaultValue
+    }
+    throw err
+  }
+}
+
+async function getRecommendJobDetailSnapshot() {
+  return await safeEvaluatePage(
+    () => page.evaluate(() => {
+      const detailVm = document.querySelector('.job-detail-box')?.__vue__
+      const pageJobsVm = document.querySelector('.page-jobs-main')?.__vue__
+      return {
+        targetJobData: detailVm?.data ?? null,
+        selectedJobData: pageJobsVm?.currentJob ?? null,
+        hasDetailVm: !!detailVm,
+        hasPageJobsVm: !!pageJobsVm
+      }
+    }),
+    {
+      defaultValue: {
+        targetJobData: null,
+        selectedJobData: null,
+        hasDetailVm: false,
+        hasPageJobsVm: false
+      },
+      label: 'recommendJobDetailSnapshot'
+    }
+  )
+}
+
+async function waitForPageConditionWithRecovery(run, {
+  tag,
+  timeoutContext = 'page condition',
+  allowRetryWithoutSecurity = false,
+  retryDelayMs = 3000,
+  maxRetryCount = 3,
+} = {}) {
+  let retryCount = 0
+  while (true) {
+    try {
+      return await run()
+    } catch (err) {
+      if (!isPuppeteerTimeoutError(err) && !isIgnorablePageLifecycleError(err)) {
+        throw err
+      }
+
+      const currentUrl = page?.url?.() ?? ''
+      if (isSecurityCheckUrl(currentUrl)) {
+        await waitForManualSecurityRecovery({
+          tag: tag ?? timeoutContext
+        })
+        retryCount = 0
+        continue
+      }
+
+      if (
+        allowRetryWithoutSecurity
+        && retryCount < maxRetryCount
+        && (
+          currentUrl.startsWith(recommendJobPageUrl)
+          || currentUrl.startsWith(loginEntryUrl)
+        )
+      ) {
+        retryCount++
+        const errorKind = isIgnorablePageLifecycleError(err) ? 'Lifecycle changed' : 'Timeout'
+        console.warn(`[${timeoutContext}] ${errorKind} on ${currentUrl}, retry ${retryCount}/${maxRetryCount}.`)
+        await sleep(retryDelayMs)
+        continue
+      }
+
+      throw err
+    }
+  }
+}
+
+async function waitForManualLoginRecovery({
+  tag,
+  checkIntervalMs = 3000
+} = {}) {
+  const tagText = tag ? ` (${tag})` : ''
+  console.warn(`[SecurityCheck${tagText}] Redirecting to login entry to trigger verification or manual re-login.`)
+  await page.goto(loginEntryUrl, { waitUntil: 'domcontentloaded' }).catch(() => void 0)
+
+  while (true) {
+    if (!page || page.isClosed()) {
+      throw new Error(`SECURITY_CHECK_RECOVERY_PAGE_CLOSED${tagText}`)
+    }
+
+    const { isLoggedIn, hasAnonymousUiHint, currentUrl } = await getLoginStatusSnapshot()
+    if (
+      isLoggedIn &&
+      !hasAnonymousUiHint &&
+      !isSecurityCheckUrl(currentUrl)
+    ) {
+      if (!currentUrl.startsWith(recommendJobPageUrl)) {
+        await page.goto(recommendJobPageUrl, { waitUntil: 'domcontentloaded' }).catch(() => void 0)
+      }
+      await page.waitForFunction(() => {
+        return document.readyState === 'complete'
+      }, { timeout: 10 * 1000 }).catch(() => void 0)
+      console.log(`[SecurityCheck${tagText}] Manual login recovery is completed, resuming from ${page.url()}.`)
+      await storeStorage(page).catch(() => void 0)
+      return
+    }
+
+    await sleep(checkIntervalMs)
+  }
+}
+
+async function hasInteractiveSecurityVerification() {
+  if (!page || page.isClosed()) {
+    return false
+  }
+
+  const currentUrl = page.url()
+  if (/[?&]_security_check=1/.test(currentUrl) || /[_?&]security_check=1/.test(currentUrl)) {
+    return false
+  }
+
+  return await page.evaluate(() => {
+    const text = document.body?.innerText ?? ''
+    if (/滑动|验证|验证码|短信验证|手机验证|请完成验证/.test(text)) {
+      return true
+    }
+    return Boolean(
+      document.querySelector('iframe[src*="captcha"]')
+      || document.querySelector('[class*="captcha"]')
+      || document.querySelector('[id*="captcha"]')
+      || document.querySelector('input[type="tel"]')
+      || document.querySelector('input[placeholder*="验证码"]')
+    )
+  }).catch(() => false)
+}
+
 export async function waitForManualSecurityRecovery({
   tag,
   checkIntervalMs = 3000,
+  autoRedirectToLoginDelayMs = 5000,
 } = {}) {
   const tagText = tag ? ` (${tag})` : ''
   console.warn(`[SecurityCheck${tagText}] Security page is detected. Browser will stay open until manual recovery is completed.`)
+  const startedAt = Date.now()
+  let hasRedirectedToLogin = false
   while (true) {
     if (!page || page.isClosed()) {
       throw new Error(`SECURITY_CHECK_RECOVERY_PAGE_CLOSED${tagText}`)
     }
     const currentUrl = page.url()
+    if (
+      isSecurityCheckUrl(currentUrl)
+      && !hasRedirectedToLogin
+      && Date.now() - startedAt >= autoRedirectToLoginDelayMs
+    ) {
+      const hasInteractiveVerification = await hasInteractiveSecurityVerification()
+      if (!hasInteractiveVerification) {
+        hasRedirectedToLogin = true
+        await waitForManualLoginRecovery({
+          tag: `${tag ?? 'security'} -> login`,
+          checkIntervalMs
+        })
+        return
+      }
+    }
     if (!isSecurityCheckUrl(currentUrl)) {
       await page.waitForFunction(() => {
         return document.readyState === 'complete'
@@ -290,8 +575,21 @@ const strategyScopeOptionWhenMarkSalaryNotMatch = readConfigFile('boss.json').st
 let expectWorkExpList = readConfigFile('boss.json').expectWorkExpList ?? []
 const expectWorkExpListSet = new Set(expectWorkExpList)
 if (
+  expectWorkExpListSet.has('不限')
+  || expectWorkExpListSet.has('经验不限')
+) {
+  expectWorkExpListSet.delete('不限')
+  expectWorkExpListSet.delete('经验不限')
+  expectWorkExpListSet.add('经验不限')
+}
+if (expectWorkExpListSet.has('1年以下')) {
+  expectWorkExpListSet.delete('1年以下')
+  expectWorkExpListSet.add('1年以内')
+}
+if (
   expectWorkExpListSet.has('应届生') ||
-  expectWorkExpListSet.has('在校生')
+  expectWorkExpListSet.has('在校生') ||
+  expectWorkExpListSet.has('在校/应届')
 ) {
   expectWorkExpListSet.delete('应届生')
   expectWorkExpListSet.delete('在校生')
@@ -424,6 +722,8 @@ const cityMode = readConfigFile('boss.json').cityMode ?? 'soft'
 const reliabilityProtection = readConfigFile('boss.json').reliabilityProtection ?? {}
 const combinedMatching = readConfigFile('boss.json').combinedMatching ?? null
 const searchKeywordDegradation = readConfigFile('boss.json').searchKeywordDegradation ?? {}
+const searchSourceRequireTechStack = readConfigFile('boss.json').searchSourceRequireTechStack === true
+const searchSourceTechStackRegExpStr = readConfigFile('boss.json').searchSourceTechStackRegExpStr ?? ''
 const isReliabilityProtectionEnabled = reliabilityProtection?.enabled === true
 const isSearchKeywordDegradationEnabled = searchKeywordDegradation?.enabled === true
 const runtimeEvaluationConfig = createEvaluationConfig({
@@ -448,7 +748,9 @@ const runtimeEvaluationConfig = createEvaluationConfig({
   markAsNotActiveSelectedTimeRange,
   jobNotActiveStrategy,
   cityMode,
-  combinedMatching
+  combinedMatching,
+  searchSourceRequireTechStack,
+  searchSourceTechStackRegExpStr
 })
 const runtimeProtectionManager = createRuntimeProtectionManager({
   strictCityMode: cityMode === 'strict',
@@ -458,6 +760,49 @@ const runtimeProtectionManager = createRuntimeProtectionManager({
   keywordDegradationThreshold: searchKeywordDegradation?.degradationThreshold ?? 10,
   keywordDegradationAction: searchKeywordDegradation?.actionOnDegradation ?? 'skipKeyword'
 })
+
+function getExpectedWorkExpFilterCodes() {
+  const workExpNameSet = new Set(expectWorkExpList)
+  if (!workExpNameSet.size) {
+    return []
+  }
+
+  const result = new Set()
+  for (const option of jobFilterConditions.experienceList ?? []) {
+    if (option.code === 0) {
+      continue
+    }
+    if (workExpNameSet.has(option.name)) {
+      result.add(option.code)
+      continue
+    }
+    if (
+      workExpNameSet.has('在校/应届')
+      && (option.name === '在校生' || option.name === '应届生')
+    ) {
+      result.add(option.code)
+      continue
+    }
+  }
+  return Array.from(result)
+}
+
+function mergeRuntimeHardFilters(filterCondition) {
+  const mergedFilterCondition = {
+    ...(filterCondition ?? {})
+  }
+
+  if (Array.isArray(expectCityList) && expectCityList.length) {
+    mergedFilterCondition.cityList = [...expectCityList]
+  }
+
+  const expectedWorkExpCodes = getExpectedWorkExpFilterCodes()
+  if (expectedWorkExpCodes.length) {
+    mergedFilterCondition.experienceList = expectedWorkExpCodes
+  }
+
+  return mergedFilterCondition
+}
 
 /**
  * @type { import('puppeteer').Browser }
@@ -858,19 +1203,24 @@ async function setFilterCondition(selectedFilters) {
 }
 
 async function toRecommendPage(hooks) {
-  let userInfoPromise = page.waitForResponse((response) => {
-    if (response.url().startsWith('https://www.zhipin.com/wapi/zpuser/wap/getUserInfo.json')) {
-      return true
-    }
-    return false
-  }, { timeout: 120 * 1000 }).then((res) => {
-    return res.json()
-  })
   page.goto(recommendJobPageUrl, { timeout: 1 * 1000 }).catch(e => { void e })
   await sleep(3000)
-  await page.waitForFunction(() => {
-    return document.readyState === 'complete'
-  }, { timeout: 120 * 1000 })
+  await waitForPageConditionWithRecovery(
+    () => page.waitForFunction(() => {
+      const pageMain = document.querySelector('.page-jobs-main')
+      const jobList = document.querySelector('ul.rec-job-list')
+      const jobDetail = document.querySelector('.job-detail-box')
+      const loadingText = document.body?.innerText ?? ''
+      const isStillLoading = /加载中，请稍候|加载中/.test(loadingText)
+      return document.readyState !== 'loading' && Boolean(pageMain || jobList || jobDetail) && !isStillLoading
+    }, { timeout: 30 * 1000 }),
+    {
+      tag: 'afterInitialNavigation',
+      timeoutContext: 'toRecommendPage.documentReady',
+      allowRetryWithoutSecurity: true,
+      maxRetryCount: 10,
+    }
+  )
   if (isSecurityCheckUrl(page.url())) {
     await waitForManualSecurityRecovery({
       tag: 'afterInitialNavigation'
@@ -883,13 +1233,31 @@ async function toRecommendPage(hooks) {
     throw new Error("ACCESS_IS_DENIED")
   }
 
-  await page.waitForFunction(({ recommendJobPageUrl }) => {
-    return location.href.startsWith(recommendJobPageUrl) && document.readyState === 'complete'
-  }, undefined, { recommendJobPageUrl })
+  await waitForPageConditionWithRecovery(
+    () => page.waitForFunction(({ recommendJobPageUrl }) => {
+      const pageMain = document.querySelector('.page-jobs-main')
+      const jobList = document.querySelector('ul.rec-job-list')
+      const jobDetail = document.querySelector('.job-detail-box')
+      const loadingText = document.body?.innerText ?? ''
+      const isStillLoading = /加载中，请稍候|加载中/.test(loadingText)
+      return (
+        location.href.startsWith(recommendJobPageUrl)
+        && document.readyState !== 'loading'
+        && Boolean(pageMain || jobList || jobDetail)
+        && !isStillLoading
+      )
+    }, { timeout: 30 * 1000 }, { recommendJobPageUrl }),
+    {
+      tag: 'afterRecommendPageReady',
+      timeoutContext: 'toRecommendPage.recommendPageReady',
+      allowRetryWithoutSecurity: true,
+      maxRetryCount: 10,
+    }
+  )
 
   hooks.pageLoaded?.call()
 
-  let userInfoResponse = await userInfoPromise
+  let { apiResult: userInfoResponse } = await getLoginStatusSnapshot()
   await hooks.userInfoResponse?.promise(userInfoResponse)
   if (userInfoResponse?.code !== 0) {
     autoStartChatEventBus.emit('LOGIN_STATUS_INVALID', {
@@ -1099,7 +1467,8 @@ async function toRecommendPage(hooks) {
         continue afterPageLoad
       }
       filterConditionIndex++
-      console.log(`current filter condition index to apply: ${filterConditionIndex}`, JSON.stringify(filterCondition))
+      const effectiveFilterCondition = mergeRuntimeHardFilters(filterCondition)
+      console.log(`current filter condition index to apply: ${filterConditionIndex}`, JSON.stringify(effectiveFilterCondition))
       findInCurrentFilterCondition: while (true) {
         await sleepWithRandomDelay(2500)
         try {
@@ -1125,8 +1494,8 @@ async function toRecommendPage(hooks) {
             (
               combineRecommendJobFilterType === CombineRecommendJobFilterType.ANY_COMBINE &&
               isSkipEmptyConditionForCombineRecommendJobFilter &&
-              Object.keys(filterCondition).length &&
-              Object.keys(filterCondition).every(k => !filterCondition[k]?.length)
+              Object.keys(effectiveFilterCondition).length &&
+              Object.keys(effectiveFilterCondition).every(k => !effectiveFilterCondition[k]?.length)
             )
           ) {
             sleep(4000)
@@ -1157,7 +1526,7 @@ async function toRecommendPage(hooks) {
           }
           throwIfSecurityCheckTriggered('beforeApplyFilterCondition')
           await sleepWithRandomDelay(1500)
-          await setFilterCondition(filterCondition)
+          await setFilterCondition(effectiveFilterCondition)
           throwIfSecurityCheckTriggered('afterApplyFilterCondition')
           await sleep(1500) // TODO: accurately check if job list request sent and response received after set condition
           await page.waitForFunction(() => {
@@ -1168,14 +1537,24 @@ async function toRecommendPage(hooks) {
           if (
             (err instanceof Error && err.message.includes('SECURITY_CHECK_TRIGGERED'))
             || (
-              err instanceof Error
-              && err.message.includes('Waiting failed')
+              isPuppeteerTimeoutError(err)
               && isSecurityCheckUrl(page?.url?.() ?? '')
             )
           ) {
             await waitForManualSecurityRecovery({
               tag: err instanceof Error ? err.message : 'waitForRecommendPageReady'
             })
+            continue findInCurrentFilterCondition
+          }
+          if (
+            isPuppeteerTimeoutError(err)
+            && (
+              (page?.url?.() ?? '').startsWith(recommendJobPageUrl)
+              || (page?.url?.() ?? '').startsWith(loginEntryUrl)
+            )
+          ) {
+            console.warn('[toRecommendPage] Timeout while waiting recommend page state, retry current condition.')
+            await sleep(3000)
             continue findInCurrentFilterCondition
           }
           if (isIgnorablePageLifecycleError(err)) {
@@ -1232,7 +1611,13 @@ async function toRecommendPage(hooks) {
               }
               let jobListData = []
               async function updateJobListData() {
-                jobListData = await page.evaluate(`document.querySelector('.page-jobs-main')?.__vue__?.jobList`)
+                jobListData = await safeEvaluatePage(
+                  () => page.evaluate(`document.querySelector('.page-jobs-main')?.__vue__?.jobList`),
+                  {
+                    defaultValue: [],
+                    label: 'updateJobListData'
+                  }
+                )
                 jobListData.forEach(it => {
                   const skipInfo = evaluateJobForListSkip(it, runtimeEvaluationConfig)
                   if (skipInfo.shouldSkip) {
@@ -1283,9 +1668,15 @@ async function toRecommendPage(hooks) {
                     await page.mouse.wheel({ deltaY: increase });
                     await sleep(100)
                     await requestNextPagePromiseWithResolver?.promise
-                    hasReachLastPage = await page.evaluate(`
-                      !(document.querySelector('.page-jobs-main')?.__vue__?.hasMore)
-                    `)
+                    hasReachLastPage = await safeEvaluatePage(
+                      () => page.evaluate(`
+                        !(document.querySelector('.page-jobs-main')?.__vue__?.hasMore)
+                      `),
+                      {
+                        defaultValue: false,
+                        label: 'recommendJobList.hasReachLastPage'
+                      }
+                    )
                     if (hasReachLastPage) {
                       console.log(`Arrive the terminal of the job list.`)
                     }
@@ -1342,8 +1733,22 @@ async function toRecommendPage(hooks) {
                     tag: 'afterJobDetailFetched',
                     hooks
                   })
-                  targetJobData = await page.evaluate('document.querySelector(".job-detail-box").__vue__.data')
-                  selectedJobData = await page.evaluate('document.querySelector(".page-jobs-main").__vue__.currentJob')
+                  const detailSnapshot = await getRecommendJobDetailSnapshot()
+                  targetJobData = detailSnapshot.targetJobData
+                  selectedJobData = detailSnapshot.selectedJobData
+                  if (!targetJobData?.jobInfo?.encryptId || !selectedJobData?.encryptJobId) {
+                    console.warn(
+                      '[afterJobDetailFetched] Job detail snapshot is not ready, skip current candidate.',
+                      JSON.stringify({
+                        hasDetailVm: detailSnapshot.hasDetailVm,
+                        hasPageJobsVm: detailSnapshot.hasPageJobsVm,
+                        hasTargetJobId: !!targetJobData?.jobInfo?.encryptId,
+                        hasSelectedJobId: !!selectedJobData?.encryptJobId
+                      })
+                    )
+                    await sleepWithRandomDelay(800)
+                    continue continueFind
+                  }
                   // save the job detail info
                   await hooks.jobDetailIsGetFromRecommendList?.promise(targetJobData)
                   if (isSearchKeywordDegradationEnabled) {
@@ -1391,7 +1796,8 @@ async function toRecommendPage(hooks) {
                     targetJobData,
                     runtimeEvaluationConfig,
                     {
-                      selectedJobData
+                      selectedJobData,
+                      currentSourceType: computedSourceList[currentSourceIndex]?.type
                     }
                   )
                   const notSuitReasonIdToStrategyMap = {
@@ -1750,9 +2156,6 @@ async function toRecommendPage(hooks) {
           await hooks.newChatWillStartup?.promise(targetJobData)
           const startChatButtonProxy = await page.$('.job-detail-box .op-btn.op-btn-chat')
           await sleep(500)
-          //#region click the chat button
-          await startChatButtonProxy.click()
-
           const waitAddFriendResponse = async () => {
             const addFriendResponse = await page.waitForResponse(
               response => {
@@ -1767,62 +2170,140 @@ async function toRecommendPage(hooks) {
             const res = await addFriendResponse.json()
             return res
           }
+          const clickAndWaitAddFriendResponse = async (buttonHandle) => {
+            const [res] = await Promise.all([
+              waitAddFriendResponse(),
+              buttonHandle.click()
+            ])
+            return res
+          }
           const waitAndHandleChatSuccess = async () => {
-            await hooks.newChatStartup?.promise(
-              targetJobData,
-              {
-                chatStartupFrom: ChatStartupFrom.AutoFromRecommendList,
-                jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
-              }
+            console.log(
+              '[ChatStartupSuccess]',
+              JSON.stringify({
+                encryptJobId: targetJobData?.jobInfo?.encryptId ?? null,
+                encryptBossId: targetJobData?.jobInfo?.encryptUserId ?? null,
+                jobSource: JobSource[computedSourceList[currentSourceIndex]?.type] ?? null
+              })
             )
+            try {
+              await hooks.newChatStartup?.promise(
+                targetJobData,
+                {
+                  chatStartupFrom: ChatStartupFrom.AutoFromRecommendList,
+                  jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
+                }
+              )
+            } catch (err) {
+              console.warn('[ChatStartupSuccess] newChatStartup hook failed but chat has already started.', stringifyErrorWithCause(err))
+            }
             blockBossNotNewChat.add(targetJobData.jobInfo.encryptUserId)
             if (isSearchKeywordDegradationEnabled) {
               runtimeProtectionManager.recordJobGreeted()
             }
+            try {
+              await storeStorage(page)
+            } catch (err) {
+              console.warn('[ChatStartupSuccess] storeStorage failed after chat startup.', stringifyErrorWithCause(err))
+            }
+            try {
+              await sleepWithRandomDelay(1500)
+              const closeDialogButtonProxy = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
+              await closeDialogButtonProxy?.click?.()
+              await sleepWithRandomDelay(2000)
+            } catch (err) {
+              console.warn('[ChatStartupSuccess] failed to close greet dialog after chat startup.', stringifyErrorWithCause(err))
+            }
+          }
+          const detectChatStartupSuccess = async () => {
+            try {
+              return await page.evaluate((encryptBossId) => {
+                const chatDialog = document.querySelector('.greet-boss-dialog')
+                if (chatDialog) {
+                  return true
+                }
 
-            await storeStorage(page).catch(() => void 0)
-            await sleepWithRandomDelay(1500)
-            const closeDialogButtonProxy = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
-            await closeDialogButtonProxy.click()
-            await sleepWithRandomDelay(2000)
+                const chatFrame = document.querySelector('.chat-content, .im-content-wrap, .chat-main')
+                if (chatFrame) {
+                  return true
+                }
+
+                const currentUrl = window.location.href
+                if (
+                  typeof currentUrl === 'string'
+                  && currentUrl.includes('/web/geek/chat')
+                  && currentUrl.includes(encryptBossId)
+                ) {
+                  return true
+                }
+
+                return false
+              }, targetJobData.jobInfo.encryptUserId)
+            } catch {
+              return false
+            }
           }
           const handleAddFriendResponse = async (res) => {
+            const chatRemindDialog = res?.zpData?.bizData?.chatRemindDialog
+            const chatRemindContent = chatRemindDialog?.content ?? ''
+            const shouldConfirmContinue = (
+              res?.zpData?.bizCode === 1
+              && (
+                (
+                  chatRemindDialog?.blockLevel === 0
+                  && /剩\d+次沟通机会/.test(chatRemindContent)
+                )
+                || /猎头/.test(chatRemindContent)
+                || chatRemindDialog?.buttonList?.some(button => {
+                  return (
+                    typeof button?.text === 'string'
+                    && button.text.includes('继续')
+                  )
+                })
+              )
+            )
             if (res.code === 0) {
               await waitAndHandleChatSuccess()
             }
-            else if (
-              res.zpData.bizCode === 1 &&
-              res.zpData.bizData?.chatRemindDialog?.blockLevel === 0 &&
-              /剩\d+次沟通机会/.test(res.zpData.bizData?.chatRemindDialog?.content)
-            ) {
+            else if (shouldConfirmContinue) {
+              console.log(
+                '[ChatStartupConfirmRequired]',
+                JSON.stringify({
+                  bizCode: res?.zpData?.bizCode ?? null,
+                  chatRemindContent,
+                  buttonList: chatRemindDialog?.buttonList?.map(button => button?.text).filter(Boolean) ?? [],
+                  blockLevel: chatRemindDialog?.blockLevel ?? null
+                })
+              )
               await waitForSageTimeOrJustContinue({
                 tag: 'beforeJobChatStartupAfterTwiceConfirm',
                 hooks
               })
-              const confirmButton = await page.waitForSelector('.chat-block-dialog .chat-block-footer .sure-btn')
-              await confirmButton.click()
-              const nextRes = await waitAddFriendResponse()
-              await handleAddFriendResponse(nextRes)
+              const confirmButton = await findContinueConfirmButton(page)
+              if (confirmButton) {
+                const nextRes = await clickAndWaitAddFriendResponse(confirmButton)
+                await handleAddFriendResponse(nextRes)
+                return
+              }
+
+              await sleepWithRandomDelay(2000)
+              if (await detectChatStartupSuccess()) {
+                await waitAndHandleChatSuccess()
+                return
+              }
+
+              console.warn(
+                '[ChatStartupConfirmRequired] confirm button was not found and chat startup was not detected.',
+                JSON.stringify(await getChatConfirmDiagnostics(page))
+              )
+              throw new Error('STARTUP_CHAT_ERROR_DUE_TO_CONFIRM_DIALOG_NOT_RENDERED')
             }
             else if (
               res.zpData.bizCode === 1 &&
-              /猎头/.test(res.zpData.bizData?.chatRemindDialog?.content)
-            ) {
-              await waitForSageTimeOrJustContinue({
-                tag: 'beforeJobChatStartupAfterTwiceConfirm',
-                hooks
-              })
-              const confirmButton = await page.waitForSelector(`xpath///*[contains(@class, "chat-block-dialog")]//*[contains(@class, "chat-block-footer")]//*[contains(text(), "继续")]`)
-              await confirmButton.click()
-              const nextRes = await waitAddFriendResponse()
-              await handleAddFriendResponse(nextRes)
-            }
-            else if (
-              res.zpData.bizCode === 1 &&
-              res.zpData.bizData?.chatRemindDialog?.blockLevel === 0 &&
+              chatRemindDialog?.blockLevel === 0 &&
               (
-                res.zpData.bizData?.chatRemindDialog?.content === `今日沟通人数已达上限，请明天再试` ||
-                /明天再来/.test(res.zpData.bizData?.chatRemindDialog?.content)
+                chatRemindContent === `今日沟通人数已达上限，请明天再试` ||
+                /明天再来/.test(chatRemindContent)
               )
             ) {
               // startup chat error, may the chance of today has used out
@@ -1836,7 +2317,8 @@ async function toRecommendPage(hooks) {
               throw new Error('STARTUP_CHAT_ERROR_WITH_UNKNOWN_ERROR')
             }
           }
-          const res = await waitAddFriendResponse()
+          //#region click the chat button
+          const res = await clickAndWaitAddFriendResponse(startChatButtonProxy)
           await handleAddFriendResponse(res)
           // #endregion
         } catch (err) {
@@ -1855,6 +2337,10 @@ async function toRecommendPage(hooks) {
                 throw err
               }
               case 'STARTUP_CHAT_ERROR_WITH_UNKNOWN_ERROR': {
+                hooks.errorEncounter?.call([err.message, err.stack].join('\n'))
+                throw err
+              }
+              case 'STARTUP_CHAT_ERROR_DUE_TO_CONFIRM_DIALOG_NOT_RENDERED': {
                 hooks.errorEncounter?.call([err.message, err.stack].join('\n'))
                 throw err
               }

@@ -53,7 +53,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\ge
 
 ## Auto-Chat Rules
 
-If auto-chat uses a fixed browser profile, pass `-UserDataDir`.
+`start-auto-chat.ps1` now has a repo-managed default profile strategy. If no arguments are passed, it reads:
+
+- [`F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\defaults\auto-chat.json`](F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\defaults\auto-chat.json)
+
+The default scheme is:
+
+- fixed `userDataDir`
+- `sessionInjectionMode = none`
+
+Use plain startup first:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\start-auto-chat.ps1"
+```
+
+If auto-chat needs a temporary override, pass `-UserDataDir`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\start-auto-chat.ps1" -UserDataDir "F:\Git\geekgeekrun\.runtime\user-data\auto-chat"

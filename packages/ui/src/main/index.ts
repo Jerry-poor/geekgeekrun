@@ -32,7 +32,7 @@ const runMode = commandlineArgs['mode']
       const { waitForProcessHandShakeAndRunAutoChat } = await import(
         './flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index'
       )
-      waitForProcessHandShakeAndRunAutoChat()
+      await waitForProcessHandShakeAndRunAutoChat()
       break
     }
     case 'downloadDependenciesForInit': {
@@ -59,6 +59,11 @@ const runMode = commandlineArgs['mode']
     }
     case 'bossResumeSyncMain': {
       await import('./flow/BOSS_RESUME_SYNC_MAIN/index')
+      break
+    }
+    case 'bossConversationAgentMain': {
+      const { runEntry } = await import('./flow/BOSS_CONVERSATION_AGENT_MAIN/index')
+      runEntry()
       break
     }
     case 'launchDaemon': {
@@ -90,6 +95,15 @@ const runMode = commandlineArgs['mode']
       app.dock?.hide()
       await launchDaemon()
       const { isAlreadyRunning } = await runCommon({ mode: 'bossResumeSyncMain' })
+      if (isAlreadyRunning) {
+        process.exit(0)
+      }
+      break
+    }
+    case 'bossConversationAgent': {
+      app.dock?.hide()
+      await launchDaemon()
+      const { isAlreadyRunning } = await runCommon({ mode: 'bossConversationAgentMain' })
       if (isAlreadyRunning) {
         process.exit(0)
       }

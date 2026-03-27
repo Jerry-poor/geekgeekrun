@@ -64,10 +64,11 @@ export async function runCommonWithOptions({
       AUTO_CHAT_ERROR_EXIT_CODE.BOSS_RESUME_SYNC_PAGE_STRUCTURE_INVALID
     ].join(',')
   }
+  const electronAppPath = process.argv[1]
   const args =
-    process.env.NODE_ENV === 'development'
+    electronAppPath && electronAppPath !== process.argv[0]
       ? [
-          process.argv[1],
+          electronAppPath,
           `--mode=${mode}`,
           `--run-record-id=${currentRunRecord?.id || 0}`,
           ...extraArgs

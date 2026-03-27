@@ -25,12 +25,15 @@ export async function launchDaemon() {
   let daemonProcess
   async function startDaemon() {
     console.log('启动守护进程...')
+    const electronAppPath = process.argv[1]
+    const daemonArgs =
+      electronAppPath && electronAppPath !== process.argv[0]
+        ? [electronAppPath, `--mode=launchDaemon`]
+        : [`--mode=launchDaemon`]
     // 添加参数使守护进程在后台运行，不显示 UI
     daemonProcess = spawn(
       process.argv[0],
-      process.env.NODE_ENV === 'development'
-        ? [process.argv[1], `--mode=launchDaemon`]
-        : [`--mode=launchDaemon`],
+      daemonArgs,
       {
         stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
         detached: true,

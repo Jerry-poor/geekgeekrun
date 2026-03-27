@@ -12,6 +12,9 @@ import { MarkAsNotSuitLog } from "./entity/MarkAsNotSuitLog";
 import { ChatMessageRecord } from "./entity/ChatMessageRecord";
 import { LlmModelUsageRecord } from "./entity/LlmModelUsageRecord";
 import { JobHireStatusRecord } from "./entity/JobHireStatusRecord";
+import { ConversationSession } from "./entity/ConversationSession";
+import { ConversationMessageCheckpoint } from "./entity/ConversationMessageCheckpoint";
+import { ConversationTurnLog } from "./entity/ConversationTurnLog";
 
 function getBossInfoIfIsEqual (savedOne, currentOne) {
   if (savedOne === currentOne) {
@@ -102,8 +105,24 @@ function getJobInfoIfIsEqual (savedOne, currentOne) {
 
 export async function saveJobInfoFromRecommendPage(ds: DataSource, _jobInfo) {
   const { bossInfo, brandComInfo, jobInfo } = _jobInfo;
+  const encryptCompanyId = brandComInfo?.encryptBrandId
 
-  bossInfo['__ggr_encryptBrandId'] = brandComInfo.encryptBrandId
+  if (!jobInfo?.encryptId || !jobInfo?.encryptUserId || !bossInfo || !encryptCompanyId) {
+    console.warn(
+      '[SqlitePlugin.saveJobInfoFromRecommendPage] Skip incomplete recommend job payload.',
+      JSON.stringify({
+        hasBossInfo: Boolean(bossInfo),
+        hasBrandComInfo: Boolean(brandComInfo),
+        hasJobInfo: Boolean(jobInfo),
+        encryptJobId: jobInfo?.encryptId ?? null,
+        encryptBossId: jobInfo?.encryptUserId ?? null,
+        encryptCompanyId: encryptCompanyId ?? null,
+      })
+    )
+    return
+  }
+
+  bossInfo['__ggr_encryptBrandId'] = encryptCompanyId
   bossInfo['__ggr_encryptBossId'] = jobInfo.encryptUserId
   //#region boss
   // get origin
@@ -127,7 +146,7 @@ export async function saveJobInfoFromRecommendPage(ds: DataSource, _jobInfo) {
   }
   const boss = new BossInfo();
   boss.encryptBossId = jobInfo.encryptUserId;
-  boss.encryptCompanyId = brandComInfo.encryptBrandId;
+  boss.encryptCompanyId = encryptCompanyId;
   boss.name = bossInfo.name;
   boss.title = bossInfo.title;
   boss.date = new Date();
@@ -141,7 +160,7 @@ export async function saveJobInfoFromRecommendPage(ds: DataSource, _jobInfo) {
   let lastSavedCompanyInfo
   try {
     lastSavedCompanyInfo = JSON.parse((await companyInfoChangeLogRepository.findOne({
-      where: { encryptCompanyId: brandComInfo.encryptBrandId },
+      where: { encryptCompanyId: encryptCompanyId },
       order: { updateTime: "DESC" },
     })).dataAsJson);
   } catch {
@@ -151,13 +170,13 @@ export async function saveJobInfoFromRecommendPage(ds: DataSource, _jobInfo) {
   if (!isCompanyInfoEqual) {
     const changeLog = new CompanyInfoChangeLog()
     changeLog.dataAsJson = JSON.stringify(brandComInfo)
-    changeLog.encryptCompanyId = brandComInfo.encryptBrandId
+    changeLog.encryptCompanyId = encryptCompanyId
     changeLog.updateTime = new Date()
     await companyInfoChangeLogRepository.save(changeLog)
   }
 
   const company = new CompanyInfo();
-  company.encryptCompanyId = brandComInfo.encryptBrandId;
+  company.encryptCompanyId = encryptCompanyId;
   company.brandName = brandComInfo.brandName;
   company.name = brandComInfo.customerBrandName;
   company.industryName = brandComInfo.industryName;
@@ -197,7 +216,7 @@ export async function saveJobInfoFromRecommendPage(ds: DataSource, _jobInfo) {
     degreeName: jobInfo.degreeName,
     description: jobInfo.postDescription,
     encryptBossId: jobInfo.encryptUserId,
-    encryptCompanyId: brandComInfo.encryptBrandId,
+    encryptCompanyId,
     encryptJobId: jobInfo.encryptId,
     jobName: jobInfo.jobName,
     positionName: jobInfo.positionName,
@@ -387,4 +406,127 @@ export async function getJobHireStatusRecord(
     }
   })
   return result
+}
+
+export async function getConversationSessionByKey(
+  ds: DataSource,
+  key: Pick<
+    ConversationSession,
+    'platform' | 'encryptBossId' | 'encryptJobId' | 'encryptCurrentUserId'
+  >
+) {
+  const repo = ds.getRepository(ConversationSession)
+  return await repo.findOne({
+    where: key
+  })
+}
+
+export async function getOrCreateConversationSession(
+  ds: DataSource,
+  sessionInfo: Pick<
+    ConversationSession,
+    'platform' | 'encryptBossId' | 'encryptJobId' | 'encryptCurrentUserId' | 'openclawThreadId'
+  >,
+  {
+    status = 'active'
+  }: {
+    status?: string
+  } = {}
+) {
+  const repo = ds.getRepository(ConversationSession)
+  let record = await repo.findOne({
+    where: {
+      platform: sessionInfo.platform,
+      encryptBossId: sessionInfo.encryptBossId,
+      encryptJobId: sessionInfo.encryptJobId,
+      encryptCurrentUserId: sessionInfo.encryptCurrentUserId
+    }
+  })
+  if (!record) {
+    record = new ConversationSession()
+    Object.assign(record, sessionInfo, {
+      status,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    })
+    record = await repo.save(record)
+  }
+  return record
+}
+
+export async function updateConversationSession(
+  ds: DataSource,
+  sessionId: number,
+  patch: Partial<ConversationSession>
+) {
+  const repo = ds.getRepository(ConversationSession)
+  const record = await repo.findOneBy({ id: sessionId })
+  if (!record) {
+    return null
+  }
+  Object.assign(record, patch, {
+    updatedAt: new Date()
+  })
+  return await repo.save(record)
+}
+
+export async function hasConversationMessageCheckpoint(
+  ds: DataSource,
+  sessionId: number,
+  mid: string
+) {
+  const repo = ds.getRepository(ConversationMessageCheckpoint)
+  const count = await repo.countBy({
+    sessionId,
+    mid
+  })
+  return count > 0
+}
+
+export async function saveConversationMessageCheckpoint(
+  ds: DataSource,
+  payload: Pick<
+    ConversationMessageCheckpoint,
+    'sessionId' | 'mid' | 'direction' | 'messageTime'
+  >
+) {
+  const repo = ds.getRepository(ConversationMessageCheckpoint)
+  const existing = await repo.findOneBy({
+    sessionId: payload.sessionId,
+    mid: payload.mid
+  })
+  if (existing) {
+    return existing
+  }
+  const record = new ConversationMessageCheckpoint()
+  Object.assign(record, payload, {
+    syncedAt: new Date()
+  })
+  return await repo.save(record)
+}
+
+export async function saveConversationTurnLog(
+  ds: DataSource,
+  payload: Partial<ConversationTurnLog>
+) {
+  const repo = ds.getRepository(ConversationTurnLog)
+  const record = new ConversationTurnLog()
+  Object.assign(record, payload, {
+    createdAt: payload.createdAt ?? new Date()
+  })
+  return await repo.save(record)
+}
+
+export async function updateConversationTurnLog(
+  ds: DataSource,
+  turnLogId: number,
+  patch: Partial<ConversationTurnLog>
+) {
+  const repo = ds.getRepository(ConversationTurnLog)
+  const record = await repo.findOneBy({ id: turnLogId })
+  if (!record) {
+    return null
+  }
+  Object.assign(record, patch)
+  return await repo.save(record)
 }

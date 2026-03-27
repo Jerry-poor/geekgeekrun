@@ -20,6 +20,9 @@ import { VMarkAsNotSuitLog } from "./entity/VMarkAsNotSuitLog"
 import { ChatMessageRecord } from './entity/ChatMessageRecord'
 import { LlmModelUsageRecord } from './entity/LlmModelUsageRecord'
 import { JobHireStatusRecord } from './entity/JobHireStatusRecord'
+import { ConversationSession } from "./entity/ConversationSession";
+import { ConversationMessageCheckpoint } from "./entity/ConversationMessageCheckpoint";
+import { ConversationTurnLog } from "./entity/ConversationTurnLog";
 
 import {
   saveChatStartupRecord,
@@ -28,7 +31,14 @@ import {
   getNotSuitMarkRecordsInLastSomeDays,
   getChatStartupRecordsInLastSomeDays,
   getBossIdsByJobIds,
-  saveJobHireStatusRecord
+  saveJobHireStatusRecord,
+  getConversationSessionByKey,
+  getOrCreateConversationSession,
+  updateConversationSession,
+  hasConversationMessageCheckpoint,
+  saveConversationMessageCheckpoint,
+  saveConversationTurnLog,
+  updateConversationTurnLog
 } from "./handlers";
 import { UpdateChatStartupLogTable1729182577167 } from "./migrations/1729182577167-UpdateChatStartupLogTable";
 import minimist from 'minimist'
@@ -38,6 +48,7 @@ import { AddColumnForMarkAsNotSuitLog1746092370665 } from "./migrations/17460923
 import { Init1000000000000 } from "./migrations/1000000000000-Init";
 import { AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog1752380078526 } from "./migrations/1752380078526-AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog";
 import { AddJobHireStatusTable1766466476822 } from "./migrations/1766466476822-AddJobHireStatusTable";
+import { AddConversationAgentTables1769000000000 } from "./migrations/1769000000000-AddConversationAgentTables";
 import chunk from 'lodash/chunk'
 import * as typeorm from 'typeorm'
 
@@ -69,6 +80,9 @@ export function initDb(dbFilePath) {
       ChatMessageRecord,
       LlmModelUsageRecord,
       JobHireStatusRecord,
+      ConversationSession,
+      ConversationMessageCheckpoint,
+      ConversationTurnLog,
     ],
     migrations: [
       Init1000000000000,
@@ -76,7 +90,8 @@ export function initDb(dbFilePath) {
       UpdateBossInfoTable1732032381304,
       AddColumnForMarkAsNotSuitLog1746092370665,
       AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog1752380078526,
-      AddJobHireStatusTable1766466476822
+      AddJobHireStatusTable1766466476822,
+      AddConversationAgentTables1769000000000
     ],
     migrationsRun: true
   });
@@ -99,17 +114,28 @@ export default class SqlitePlugin {
       'SqlitePlugin',
       (page) => {
         page.on('response', async (response) => {
-          const ds = await this.initPromise;
-          if (response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/job/detail.json')) {
+          try {
+            if (
+              !response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/job/detail.json')
+              || response.request().method() === 'OPTIONS'
+            ) {
+              return
+            }
+
+            const ds = await this.initPromise;
             const data = await response.json()
             if (data.code === 0) {
               await saveJobInfoFromRecommendPage(await ds, data.zpData)
-              await saveJobHireStatusRecord(await ds, {
-                encryptJobId: data.zpData.jobInfo.encryptId,
-                hireStatus: JobHireStatus.HIRING,
-                lastSeenDate: new Date()
-              })
+              if (data.zpData?.jobInfo?.encryptId) {
+                await saveJobHireStatusRecord(await ds, {
+                  encryptJobId: data.zpData.jobInfo.encryptId,
+                  hireStatus: JobHireStatus.HIRING,
+                  lastSeenDate: new Date()
+                })
+              }
             }
+          } catch (err) {
+            console.warn('[SqlitePlugin.response] Skip job detail response.', err)
           }
         })
       }

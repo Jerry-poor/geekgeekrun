@@ -93,6 +93,13 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
+        path: 'BossConversationAgent',
+        component: () => import('@renderer/page/MainLayout/BossConversationAgent.vue'),
+        meta: {
+          title: 'OpenClaw 会话接管'
+        }
+      },
+      {
         path: 'BossResumeSync',
         component: () => import('@renderer/page/MainLayout/BossResumeSync.vue'),
         meta: {

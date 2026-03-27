@@ -84,6 +84,24 @@
           <QuestionFilled w-1em h-1em mr10px />
         </el-tooltip>
       </RouterLink>
+      <RouterLink to="./BossConversationAgent">
+        OpenClaw 会话接管
+        <el-tooltip placement="right" :enterable="false">
+          <template #content>
+            <div w-420px>
+              <div>把 BOSS 会话映射到固定 OpenClaw thread，由 OpenClaw 决策 reply / wait / handoff。</div>
+              <br />
+              <div>适用范围</div>
+              <ul m0 pl2em>
+                <li>收到 BOSS 新消息后的自动跟进</li>
+                <li>按 Boss + Job 隔离的长期会话记忆</li>
+                <li>低置信度和敏感话题自动转人工</li>
+              </ul>
+            </div>
+          </template>
+          <QuestionFilled w-1em h-1em mr10px />
+        </el-tooltip>
+      </RouterLink>
       <RouterLink to="./BossResumeSync">
         附件简历更新
         <el-tooltip placement="right" :enterable="false">

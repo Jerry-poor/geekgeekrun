@@ -1,0 +1,16 @@
+port: 3000
+
+defaults:
+  runtime: process
+  agent: claude-code
+  workspace: worktree
+  notifiers:
+    - desktop
+
+projects:
+  geekgeekrun:
+    name: geekgeekrun
+    sessionPrefix: ggr
+    repo: geekgeekrun/geekgeekrun
+    path: F:\Git\geekgeekrun
+    defaultBranch: master

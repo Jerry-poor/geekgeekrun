@@ -12,6 +12,8 @@ import { measureExecutionTime } from '../../../../../../common/utils/performance
 import { PageReq, PagedRes } from '../../../../../../common/types/pagination'
 import { JobInfoChangeLog } from '@geekgeekrun/sqlite-plugin/dist/entity/JobInfoChangeLog'
 import { AutoStartChatRunRecord } from '@geekgeekrun/sqlite-plugin/dist/entity/AutoStartChatRunRecord'
+import { ConversationSession } from '@geekgeekrun/sqlite-plugin/dist/entity/ConversationSession'
+import { ConversationTurnLog } from '@geekgeekrun/sqlite-plugin/dist/entity/ConversationTurnLog'
 
 const dbInitPromise = initDb(getPublicDbFilePath())
 let dataSource: DataSource | null = null
@@ -169,6 +171,60 @@ const payloadHandler = {
     const autoStartChatRunRecordRepository = dataSource!.getRepository(AutoStartChatRunRecord)
     const result = await autoStartChatRunRecordRepository.save(autoStartChatRunRecord)
     return result
+  },
+  async getConversationSessionList({ pageNo, pageSize }: Partial<PageReq> = {}): Promise<
+    PagedRes<ConversationSession>
+  > {
+    if (!pageNo) {
+      pageNo = 1
+    }
+    if (!pageSize) {
+      pageSize = 10
+    }
+
+    const repository = dataSource!.getRepository(ConversationSession)!
+    const [data, totalItemCount] = await measureExecutionTime(
+      repository.findAndCount({
+        skip: (pageNo - 1) * pageSize,
+        take: pageSize,
+        order: {
+          updatedAt: 'DESC'
+        }
+      })
+    )
+    return {
+      data,
+      pageNo,
+      totalItemCount
+    }
+  },
+  async getConversationTurnLogList({
+    pageNo,
+    pageSize,
+    sessionId
+  }: Partial<PageReq> & { sessionId?: number }): Promise<PagedRes<ConversationTurnLog>> {
+    if (!pageNo) {
+      pageNo = 1
+    }
+    if (!pageSize) {
+      pageSize = 10
+    }
+    const repository = dataSource!.getRepository(ConversationTurnLog)!
+    const [data, totalItemCount] = await measureExecutionTime(
+      repository.findAndCount({
+        where: sessionId ? { sessionId } : {},
+        skip: (pageNo - 1) * pageSize,
+        take: pageSize,
+        order: {
+          createdAt: 'DESC'
+        }
+      })
+    )
+    return {
+      data,
+      pageNo,
+      totalItemCount
+    }
   }
 }
 

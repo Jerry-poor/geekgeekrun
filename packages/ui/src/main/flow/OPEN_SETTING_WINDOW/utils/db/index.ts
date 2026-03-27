@@ -109,3 +109,22 @@ export const saveAndGetCurrentRunRecord = async () => {
   })
   return res
 }
+
+export const getConversationSessionList = async ({ pageNo, pageSize }: Partial<PageReq> = {}) => {
+  const res = await createWorkerPromise({
+    type: 'getConversationSessionList',
+    pageNo,
+    pageSize
+  })
+  return res
+}
+
+export const getConversationTurnLogList = async ({ pageNo, pageSize, sessionId } = {} as any) => {
+  const res = await createWorkerPromise({
+    type: 'getConversationTurnLogList',
+    pageNo,
+    pageSize,
+    sessionId
+  })
+  return res
+}

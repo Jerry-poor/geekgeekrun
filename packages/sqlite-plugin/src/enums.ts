@@ -57,3 +57,32 @@ export enum JobHireStatus {
   CLOSED = 2,
   DELETED = 3,
 }
+
+export enum ConversationSessionStatus {
+  ACTIVE = 'active',
+  PROCESSING = 'processing',
+  BLOCKED = 'blocked',
+  HANDOFF = 'handoff',
+  CLOSED = 'closed',
+}
+
+export enum ConversationTurnAction {
+  REPLY = 'reply',
+  WAIT = 'wait',
+  IGNORE = 'ignore',
+  HANDOFF = 'handoff',
+}
+
+export enum ConversationTurnStatus {
+  QUEUED = 'queued',
+  PROCESSING = 'processing',
+  SENT = 'sent',
+  SKIPPED = 'skipped',
+  HANDOFF = 'handoff',
+  ERROR = 'error',
+}
+
+export enum ConversationMessageDirection {
+  INBOUND = 'inbound',
+  OUTBOUND = 'outbound',
+}
