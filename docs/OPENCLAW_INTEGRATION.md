@@ -1,219 +1,86 @@
-# OpenClaw 接管 BOSS 全量会话详细 PRD
+# OpenClaw 接管 BOSS 会话
 
-## 1. 背景
+## 1. 文档目的
 
-当前仓库中，BOSS 对话相关能力主要分成两类：
+这份文档描述当前仓库中 OpenClaw 接管 BOSS 会话的真实实现状态，重点说明：
 
-1. 新开聊
-   - 自动找职位
-   - 点击 `立即沟通`
-   - 发送开场白
+- 已经落地的架构
+- 当前 worker、bridge、数据库与 UI 的对应关系
+- 自动回复链路中的实际行为
+- 仍未实现或仍需谨慎使用的部分
 
-2. 已读未回提醒
-   - 扫描聊天列表
-   - 判断是否达到提醒条件
-   - 生成一条提醒内容或发送表情
+它不是一份纯规划 PRD，而是面向当前代码的实现对齐文档。
 
-现状的核心问题不是“不能自动回复”，而是“没有真正的会话层”：
+## 2. 当前实现概览
 
-- 每次回复更像一次性的 prompt 调用
-- 对话上下文没有被持续维护
-- 不同岗位/不同 Boss 的上下文边界不够清晰
-- 不能把 OpenClaw 的内部 thread 能力用起来
-- 缺少面向全量会话的幂等、恢复、转人工、风控降级机制
+当前仓库已经落地了一套可运行的 OpenClaw 会话接管链路：
 
-本 PRD 的目标，是把 BOSS 作为一个外部消息通道接入 OpenClaw，使 OpenClaw 成为真正的会话决策核心，而 GeekGeekRun 仍负责浏览器、页面、登录态、消息收发和落库。
+1. BOSS 会话由 `bossConversationAgentMain` worker 扫描
+2. 同一 `Boss + Job + CurrentUser` 被映射到固定 session key
+3. 同一 session key 被映射到固定 OpenClaw thread id
+4. OpenClaw 返回结构化动作：`reply / wait / ignore / handoff`
+5. GeekGeekRun 根据动作决定是否自动发送回复
+6. 会话 session、turn log、checkpoint 会落库到 SQLite
+7. UI 页面可以配置接管参数并查看 session / turn log
+8. `boss-channel-bridge` 脚本可供 OpenClaw 在会话级执行查找、拉取、发送
 
-## 2. 目标
+对应实现入口：
 
-### 2.1 总目标
+- 主 worker：`packages/ui/src/main/flow/BOSS_CONVERSATION_AGENT_MAIN/index.ts`
+- 路由层：`packages/ui/src/main/features/boss-conversation-router/index.ts`
+- OpenClaw bridge：`packages/ui/src/main/features/openclaw-bridge/index.ts`
+- 会话存储：`packages/ui/src/main/features/conversation-session-store/index.ts`
+- 默认配置：`packages/geek-auto-start-chat-with-boss/default-config-file/boss.json`
+- UI 页面：`packages/ui/src/renderer/src/page/MainLayout/BossConversationAgent.vue`
+- Boss channel bridge 文档：`openclaw_api/boss-channel-bridge/README.md`
 
-让 OpenClaw 接管与 BOSS 的完整会话决策链路：
+## 3. 当前职责边界
 
-1. BOSS 新消息进入系统后，自动映射到对应 OpenClaw thread
-2. OpenClaw 基于同一 thread 维护长期会话记忆
-3. OpenClaw 返回结构化动作而不是纯文本
-4. GeekGeekRun 根据动作决定自动回复、等待、忽略或转人工
-5. 整个链路可恢复、可观察、可灰度上线
+当前代码中的职责边界如下。
 
-### 2.2 子目标
+### 3.1 GeekGeekRun 负责
 
-- 同一个 Boss 同一个 Job 的对话上下文不串线
-- 同一条消息不会被重复处理
-- 自动回复前具备二次确认
-- 命中风控或低置信度场景时可自动降级
-- 保留和现有 worker / daemon 架构兼容
-- QQ bot 只负责唤起启动型 agent，不承载后续 Boss 会话收发
+- 启动并维持浏览器与登录态
+- 扫描 BOSS 聊天列表
+- 打开目标会话
+- 采集页面中的聊天消息
+- 将消息写入本地数据库
+- 组装 OpenClaw 输入
+- 把 OpenClaw 的最终 `reply` 发回到 BOSS 输入框
+- 维护 session、checkpoint、turn log
 
-## 2.3 双 Agent 模型
+### 3.2 OpenClaw 负责
 
-本方案采用两个不同职责的 OpenClaw agent：
+- 基于固定 thread 维护会话上下文
+- 根据输入做当前轮动作决策
+- 返回结构化结果而不是自由文本
 
-1. `launcherAgent`
-   - 由 QQ bot 唤起
-   - 负责读取用户输入的筛选条件
-   - 负责启动主进程或打招呼流程
-   - 可以调用打招呼、简历同步、配置修改等 skill
-2. `conversationAgent`
-   - 不走 QQ channel
-   - 只绑定 Boss 自定义 channel
-   - 只负责 Boss 会话收发与回复决策
-   - 不具备打招呼、改简历、改配置等能力
+### 3.3 推荐角色拆分
 
-两者之间的关系是：
+仓库中的文档与默认配置仍采用双 Agent 语义：
 
-- `launcherAgent` 启动主进程
-- 主进程打开 Boss channel bridge API
-- 后续 Boss 聊天由 `conversationAgent` 通过 Boss channel bridge 进入 OpenClaw 主会话桶
-- QQ bot 不再承接这些 Boss 对话 turn
+- `launcherAgent`
+  - 用于 QQ bot 或启动型入口
+  - 负责启动流程、套用筛选条件等任务型动作
+  - 必须通过 `openclaw_api/geekgeekrun-flow-runner` 调用 `status/start/stop`，不能自己点击 UI
+  - 在执行 `stop-flow.ps1` / `stop-all.ps1` 后，需要读取返回的 `runSummary` / `runSummaries`
+  - 当 stop summary 存在时，需要向 QQ 侧返回本轮：
+    - 已查看岗位数
+    - 已打招呼岗位数
+    - 必要时附带最近若干条岗位摘要
+  - 对 `auto-chat` 启动成功的判断，不应只看 worker 存活；应至少等到 worker 上报 `recommend-page-ready = fulfilled`
+- `conversationAgent`
+  - 用于 BOSS recruiter 会话
+  - 只负责 BOSS 对话决策
 
-## 3. 非目标
+但需要注意：当前主代码真正直接调用的是 `conversationAgentId / agentId`。  
+`launcherAgentId` 主要体现在配置和外围文档约定中，而不是当前会话 worker 的核心执行路径。
 
-以下内容不在本期范围：
+## 4. 当前会话模型
 
-- OpenClaw 直接操控 Puppeteer 页面
-- 自动绕过 BOSS 安全页
-- 重新设计整个 GeekGeekRun UI
-- 把“附件简历同步”与会话代理合并成一个 worker
-- 一次性替换所有旧逻辑而不做灰度
+### 4.1 Session Key
 
-## 4. 当前代码基线
-
-当前仓库中可复用的关键能力如下。
-
-### 4.1 页面采集与发送能力
-
-- [index.ts](/f:/Git/geekgeekrun/packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts)
-- [boss-operation.ts](/f:/Git/geekgeekrun/packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation.ts)
-
-现有能力包括：
-
-- 扫描会话列表
-- 获取当前会话的历史消息
-- 判断职位是否关闭
-- 在输入框中发消息
-- 写入聊天消息记录
-
-### 4.2 worker 与 daemon 调度能力
-
-- [index.ts](/f:/Git/geekgeekrun/packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts)
-
-现有能力包括：
-
-- 启动 worker
-- 停止 worker
-- 获取 worker 状态
-
-### 4.3 OpenClaw 环境管理能力
-
-- [openclaw-wake.ps1](/f:/Git/geekgeekrun/ops/openclaw-wake.ps1)
-- [openclaw-sleep.ps1](/f:/Git/geekgeekrun/ops/openclaw-sleep.ps1)
-
-现有能力包括：
-
-- 唤醒 OpenClaw gateway
-- 启动 OpenClaw node
-- 检查节点与 gateway 状态
-
-### 4.4 当前缺失能力
-
-当前没有以下能力：
-
-- BOSS 会话到 OpenClaw thread 的稳定映射
-- thread 级会话记忆
-- 面向会话的结构化动作协议
-- 面向会话的状态表与 turn log
-- 全链路幂等控制
-
-## 5. 核心设计原则
-
-### 5.1 明确职责边界
-
-GeekGeekRun 负责：
-
-- 页面自动化
-- 会话列表扫描
-- 消息采集
-- 消息发送
-- 登录态恢复
-- 风控页阻断
-- 本地落库
-
-OpenClaw 负责：
-
-- 维护 thread
-- 整理上下文
-- 调用内部工具
-- 生成动作决策
-
-### 5.2 不让 OpenClaw 直接碰页面
-
-如果 OpenClaw 同时负责 reasoning 和页面执行，会带来：
-
-- 重试边界不清晰
-- 幂等难做
-- 风控恢复链路混乱
-- 排查困难
-
-因此本设计要求：
-
-- OpenClaw 只输出动作
-- 页面执行只由 GeekGeekRun worker 完成
-
-### 5.3 会话必须按岗位隔离
-
-同一个 Boss 的多个职位必须拆成不同 thread，否则：
-
-- JD 会串
-- 对话记忆会污染
-- 面试安排和薪资讨论会混淆
-
-## 6. 用户故事
-
-### 6.1 普通自动回复
-
-作为候选人，当 Boss 发来新的问题时，系统应自动将该消息送入 OpenClaw thread，OpenClaw 基于过往上下文给出回复建议，系统在满足自动回复条件时将其发回。
-
-### 6.2 连续会话
-
-作为候选人，我希望同一个 Boss 同一个岗位的连续对话使用同一条 OpenClaw thread，而不是每次从零开始。
-
-### 6.3 人工接管
-
-作为候选人，当问题涉及薪资、入职时间、面试安排、隐私信息、合同等敏感话题时，系统应自动转人工而不是盲发。
-
-### 6.4 风控恢复
-
-作为系统维护者，当页面进入安全页、登录失效页或不可恢复状态时，系统应停止自动发消息并等待人工恢复。
-
-## 7. 目标架构
-
-```text
-QQ Bot
-  -> launcherAgent
-  -> 主进程 / 启动脚本
-  -> Boss Channel Bridge API
-  -> BOSS Conversation Agent Worker
-  -> Boss 自定义 Channel
-  -> conversationAgent
-  -> OpenClaw Main Session Bucket
-  -> Action Result
-  -> Reply Executor
-  -> DB / Logs / Metrics
-```
-
-建议新增如下模块：
-
-- `packages/ui/src/main/flow/BOSS_CONVERSATION_AGENT_MAIN/index.ts`
-- `packages/ui/src/main/features/boss-conversation-router/`
-- `packages/ui/src/main/features/openclaw-bridge/`
-- `packages/ui/src/main/features/conversation-session-store/`
-
-## 8. 会话模型
-
-### 8.1 会话唯一键
-
-每个 OpenClaw thread 必须绑定到以下唯一键：
+当前已经落地的唯一键为：
 
 ```ts
 type BossConversationSessionKey = {
@@ -224,20 +91,27 @@ type BossConversationSessionKey = {
 }
 ```
 
-### 8.2 选择该键的原因
+来源实现：
 
-必须同时包含：
+- `buildBossConversationSessionKey()`
+- `buildOpenClawThreadId()`
 
-- `encryptBossId`
-  - 区分不同招聘者
-- `encryptJobId`
-  - 区分同一 Boss 的不同职位
-- `encryptCurrentUserId`
-  - 区分当前用户账号
+### 4.2 Thread ID
 
-### 8.3 会话状态
+当前 thread id 直接按以下格式拼接：
 
-推荐状态枚举：
+```text
+boss:<encryptCurrentUserId>:<encryptBossId>:<encryptJobId>
+```
+
+这意味着：
+
+- 同一个 Boss 的不同岗位不会串线
+- 同一个账号下不同会话可稳定复用 thread
+
+### 4.3 Session 状态
+
+当前代码与数据库中已经使用的状态包括：
 
 - `active`
 - `processing`
@@ -245,103 +119,21 @@ type BossConversationSessionKey = {
 - `handoff`
 - `closed`
 
-## 9. OpenClaw 动作协议
+其中：
 
-OpenClaw 每次 turn 必须返回结构化动作。
+- 收到新消息并准备处理时，会先标记为 `processing`
+- 正常完成后回到 `active`
+- OpenClaw 返回转人工时会标记为 `handoff`
+- 运行异常时会标记为 `blocked`
 
-### 9.1 响应格式
+## 5. 当前数据库落地情况
 
-```json
-{
-  "action": "reply",
-  "reply": "您好，我这边主要做 Python 后端和 AI Agent 方向，方便了解下岗位当前最看重的项目经验吗？",
-  "reason": "对方询问技术匹配度，适合简洁回复",
-  "confidence": 0.84,
-  "meta": {
-    "topic": "tech-fit",
-    "needsHumanReview": false
-  }
-}
-```
+当前迁移 `1769000000000-AddConversationAgentTables.ts` 已经创建了三张表。
 
-### 9.2 支持的动作
+### 5.1 `conversation_session`
 
-- `reply`
-  - 自动发回 BOSS
-- `wait`
-  - 暂不回复，等待更多上下文
-- `ignore`
-  - 明确忽略本次触发
-- `handoff`
-  - 转人工
+字段包括：
 
-### 9.3 协议约束
-
-- `reply` 时必须包含 `reply`
-- `handoff` 时必须给出 `reason`
-- `confidence` 必须在 `0-1` 之间
-- `reply` 文本不能为空
-
-## 10. 上下文构造规则
-
-OpenClaw 的上下文必须分层输入，而不是每轮重新拼一长串自由文本。
-
-### 10.1 固定系统层
-
-内容包括：
-
-- 代表候选人本人说话
-- 不编造成就、经历、薪资、在职状态
-- 不承诺 offer、面试时间、入职时间
-- 语气职业、简洁、自然
-
-### 10.2 候选人资料层
-
-来源：
-
-- `resumes.json`
-- 未来可加用户档案表
-
-建议摘要字段：
-
-- 技术栈
-- 近几年经历
-- 项目成果
-- 求职意向
-- 不可回答的话题
-
-### 10.3 岗位上下文层
-
-来源：
-
-- `job_info`
-- `company_info`
-- 开聊记录
-
-建议字段：
-
-- `encryptJobId`
-- 岗位名
-- 公司名
-- 岗位描述摘要
-- 开场白来源
-- 当前岗位状态
-
-### 10.4 会话增量层
-
-原则：
-
-- 每轮只投递新增消息
-- thread 自己维持长期记忆
-- 不在每轮都重传完整历史
-
-## 11. 新增数据库设计
-
-## 11.1 `conversation_session`
-
-建议字段：
-
-- `id`
 - `platform`
 - `encryptBossId`
 - `encryptJobId`
@@ -351,18 +143,18 @@ OpenClaw 的上下文必须分层输入，而不是每轮重新拼一长串自�
 - `lastSyncedMid`
 - `lastInboundAt`
 - `lastOutboundAt`
+- `lastErrorMessage`
 - `createdAt`
 - `updatedAt`
 
-建议唯一约束：
+唯一索引：
 
 - `(platform, encryptBossId, encryptJobId, encryptCurrentUserId)`
 
-## 11.2 `conversation_turn_log`
+### 5.2 `conversation_turn_log`
 
-建议字段：
+字段包括：
 
-- `id`
 - `sessionId`
 - `triggerMessageMid`
 - `openclawRunId`
@@ -373,434 +165,240 @@ OpenClaw 的上下文必须分层输入，而不是每轮重新拼一长串自�
 - `errorMessage`
 - `createdAt`
 
-建议状态：
+### 5.3 `conversation_message_checkpoint`
 
-- `queued`
-- `processing`
-- `sent`
-- `skipped`
-- `handoff`
-- `error`
+字段包括：
 
-## 11.3 `conversation_message_checkpoint`
-
-建议字段：
-
-- `id`
 - `sessionId`
 - `mid`
 - `direction`
 - `messageTime`
 - `syncedAt`
 
-建议唯一约束：
+唯一索引：
 
 - `(sessionId, mid)`
 
-## 12. 主流程设计
+这说明早期文档中“建议新增数据表”的部分已经不再是计划，而是现状。
 
-### 12.1 新增 worker
+## 6. 当前 OpenClaw 输入与动作协议
 
-新增 worker：
+### 6.1 输入构造
 
-- `BOSS_CONVERSATION_AGENT_MAIN`
+当前传给 OpenClaw 的 payload 包含：
 
-建议入口文件：
+- `session`
+- `candidateProfile`
+- `jobContext`
+- `inboundMessages`
 
-- [index.ts](/f:/Git/geekgeekrun/packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts) 可复用其中的聊天采集和发送逻辑
-- 新入口建议为：
-  - `packages/ui/src/main/flow/BOSS_CONVERSATION_AGENT_MAIN/index.ts`
+其中 `candidateProfile` 当前来自：
 
-### 12.2 主循环状态机
+- `resumes.json` 的第一个简历对象
+- 经 `formatResumeJsonToMarkdown()` 转为 Markdown
 
-主循环建议如下：
+### 6.2 Prompt 契约
 
-1. 启动浏览器
-2. 校验登录状态
+当前 `openclaw-bridge` 会强制向 OpenClaw 说明：
+
+- 以候选人身份回复
+- 不要虚构简历或岗位事实
+- 保持专业简洁
+- 低置信度且涉及敏感话题时返回 `handoff`
+- 只返回 JSON
+
+### 6.3 支持动作
+
+当前已实际支持的动作为：
+
+- `reply`
+- `wait`
+- `ignore`
+- `handoff`
+
+### 6.4 动作校验与降级
+
+当前 bridge 已实现两类保护：
+
+1. 如果返回 `reply` 但没有 `reply` 文本，则强制降级为 `handoff`
+2. 如果返回 `reply` 且 `confidence < lowConfidenceThreshold`，则强制降级为 `handoff`
+
+这部分已经是代码行为，不再只是设计建议。
+
+## 7. 当前主流程
+
+### 7.1 Worker 主循环
+
+`BOSS_CONVERSATION_AGENT_MAIN` 的当前主循环为：
+
+1. 恢复登录态
+2. 启动浏览器并打开 BOSS 聊天页
 3. 扫描聊天列表
-4. 识别需要处理的会话
+4. 识别值得检查的会话
 5. 打开目标会话
-6. 拉取当前会话消息
-7. 提取尚未同步的新入站消息
-8. 生成或获取 `conversation_session`
-9. 投递消息到 OpenClaw bridge
-10. 获取动作结果
-11. 若 `reply`，执行发信前检查
-12. 发送消息
-13. 写入 turn log / checkpoint
-14. 继续下一个会话
+6. 拉取消息历史
+7. 保存当前聊天记录到数据库
+8. 判断最新消息是否来自 Boss
+9. 判断职位是否关闭
+10. 生成 OpenClaw 输入并处理 turn
+11. 如满足条件则发送回复
+12. 写入 checkpoint 与 turn log
 
-### 12.3 会话扫描原则
+### 7.2 去重逻辑
 
-会话扫描顺序建议：
+当前并不是简单按“最后一条消息”直接调用 OpenClaw，而是会先检查：
 
-1. 未读消息优先
-2. 最近入站消息优先
-3. 被标记为 `handoff` 的会话不再自动处理
-4. `blocked` 会话仅做状态展示，不自动发信
-
-## 13. OpenClaw Bridge 设计
-
-### 13.1 责任
-
-`openclaw-bridge` 负责：
-
-- 确认 gateway 可用
-- 获取或创建 thread
-- 追加消息
-- 发起 turn
-- 解析结构化动作
-
-### 13.2 推荐接口
-
-```ts
-type EnsureOpenClawReady = () => Promise<void>
-
-type GetOrCreateThread = (
-  sessionKey: BossConversationSessionKey
-) => Promise<{ threadId: string }>
-
-type RunConversationTurn = (input: {
-  sessionKey: BossConversationSessionKey
-  threadId: string
-  inboundMessages: Array<{
-    mid: string
-    text: string
-    time: number
-    sender: 'boss' | 'self'
-  }>
-  candidateProfile: object
-  jobContext: object
-}) => Promise<{
-  action: 'reply' | 'wait' | 'ignore' | 'handoff'
-  reply?: string
-  reason?: string
-  confidence?: number
-  openclawRunId?: string
-}>
-```
-
-### 13.3 `conversationAgent` 约束
-
-Boss channel 对应的 `conversationAgent` 必须遵守：
-
-- 不虚构简历内容
-- 不输出多轮方案，只输出当前动作
-- 输出严格 JSON
-- 不尝试操作页面
-- 不调用打招呼、改简历、改筛选条件等 launcher 专属能力
-
-## 14. 自动回复执行规则
-
-即使 OpenClaw 返回 `reply`，真正发送前也必须经过二次确认。
-
-### 14.1 二次确认条件
-
-发送前必须同时满足：
-
-1. 当前最后一条消息仍来自 Boss
-2. 人工没有插入新消息
-3. 当前对话未被标记 `handoff`
-4. 当前岗位未关闭
-5. 当前页面不在安全页
-6. 当前登录态仍然有效
-7. 没超过节流阈值
-
-### 14.2 任一失败时的处理
-
-- 不发送
-- 当前 turn 记录为 `skipped`
-- 动作降级为 `wait`
-
-## 15. 幂等与并发设计
-
-### 15.1 幂等
-
-同一条 BOSS 消息只能触发一次 OpenClaw turn。
-
-判断依据：
-
-- `sessionId`
-- `mid`
 - `conversation_message_checkpoint`
 
-### 15.2 并发锁
+如果某条 `mid` 已存在 checkpoint，则不再重复进入 OpenClaw。
 
-同一个 `sessionId` 在任意时间只允许一个执行流程。
+因此，“同一条消息不会被重复处理”已经有实际实现。
 
-建议：
+### 7.3 自动发送前校验
 
-- 进程内 `Map<sessionId, Promise>`
-- 数据库 `status=processing`
+当前自动发送前，已明确做了以下校验：
 
-### 15.3 重启恢复
+1. 最新消息仍然来自 Boss
+2. 回复文本非空
 
-重启后恢复依赖：
+此外在主循环里还会提前阻断：
 
-- `conversation_session.lastSyncedMid`
-- `conversation_message_checkpoint`
-- `conversation_turn_log`
+- 职位已关闭
+- 页面进入安全页 / 拒绝访问页
+- 登录状态失效
 
-## 16. 风控与异常处理
+需要注意的是，早期 PRD 中更完整的“发送前七项检查”并没有全部以独立函数形式落地；当前落地的是核心必需项，而不是原文中的全部清单。
 
-### 16.1 安全页
+## 8. 当前配置项
 
-若进入安全页：
+默认配置位于 `packages/geek-auto-start-chat-with-boss/default-config-file/boss.json`。
 
-- 停止自动发消息
-- 标记当前 worker 为 `blocked`
-- 不再继续推进会话
-- 由人工恢复后重启
-
-### 16.2 不可恢复安全页
-
-对于不可恢复安全页：
-
-- 不等待验证码
-- 直接要求人工在同一 `userDataDir` 中重新登录
-- 恢复后从 checkpoint 继续
-
-### 16.3 登录失效
-
-登录失效时：
-
-- 停止 worker
-- 上报 `LOGIN_STATUS_INVALID`
-- 不允许继续自动回复
-
-### 16.4 OpenClaw 不可用
-
-若 OpenClaw gateway 或 node 不可用：
-
-- 本轮标记为 `error`
-- 不降级为旧 LLM one-shot
-- 保持会话待处理状态，等待下一轮重试
-
-## 17. 配置扩展
-
-建议在 [boss.json](/f:/Git/geekgeekrun/packages/geek-auto-start-chat-with-boss/default-config-file/boss.json) 的 `autoReminder` 下新增：
+当前 `autoReminder.openclaw` 已包含：
 
 ```json
 {
-  "autoReminder": {
-    "mode": "openclaw-thread",
-    "throttleIntervalMinutes": 10,
-    "recentMessageQuantityForLlm": 8,
-    "openclaw": {
-      "enabled": true,
-      "gatewayUrl": "http://127.0.0.1:18789",
-      "launcherAgentId": "qq-boss-orchestrator",
-      "conversationAgentId": "boss-chat-agent",
-      "channelName": "boss",
-      "autoReply": true,
-      "lowConfidenceThreshold": 0.65,
-      "requireHumanReviewForLowConfidence": true,
-      "fallbackAction": "wait",
-      "maxAutoReplyPerSessionPerDay": 10
-    }
-  }
+  "enabled": false,
+  "launcherAgentId": "qq-boss-orchestrator",
+  "conversationAgentId": "boss-chat-agent",
+  "agentId": "boss-chat-agent",
+  "channelName": "boss",
+  "transport": "gateway",
+  "autoWake": true,
+  "autoReply": true,
+  "lowConfidenceThreshold": 0.65,
+  "timeoutSeconds": 120
 }
 ```
 
-## 18. UI 与 IPC 变更
+文档需要注意两个现实点：
 
-建议在设置页增加：
+1. 当前默认是 `enabled: false`
+2. UI 页面主要编辑的是 `agentId`，而 bridge 运行时会优先读取 `conversationAgentId`，其次回退到 `agentId`
 
-- OpenClaw 接管开关
-- OpenClaw gateway 地址
-- 低置信度阈值
-- 是否自动回复
-- 是否开启敏感话题强制转人工
+因此配置上存在轻微“双字段兼容”状态，文档应写清楚，而不是假设只有单一字段。
 
-可扩展 IPC：
+## 9. 当前 UI 能力
 
-- `run-boss-conversation-agent`
-- `stop-boss-conversation-agent`
-- `get-boss-conversation-session-list`
-- `mark-session-handoff`
-- `resume-session-auto-reply`
+`BossConversationAgent.vue` 已经提供以下能力：
 
-现有 IPC 入口参考：
+- 启用 / 禁用 OpenClaw 接管
+- 配置 `agentId`
+- 配置传输方式 `gateway / local`
+- 配置超时秒数
+- 配置低置信度阈值
+- 配置是否自动发送 `reply`
+- 配置是否自动唤醒 OpenClaw gateway
+- 启动会话接管 worker
+- 停止会话接管 worker
+- 查看 session 列表
+- 查看 turn log 列表
 
-- [index.ts](/f:/Git/geekgeekrun/packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts)
+也就是说，早期文档里“建议在设置页增加开关和日志观察面板”的部分已经落地了主体能力。
 
-## 19. 埋点与观测
+## 10. 当前 Boss Channel Bridge
 
-建议新增指标：
+`openclaw_api/boss-channel-bridge` 已经提供三类脚本调用能力：
 
-- 本日接收会话数
-- 本日自动回复次数
-- `reply / wait / ignore / handoff` 分布
-- OpenClaw 请求耗时
-- 低置信度转人工次数
-- 安全页阻断次数
-- 登录失效次数
+- `boss.channel.findConversation`
+- `boss.channel.pullConversation`
+- `boss.channel.sendMessage`
 
-建议日志字段：
+实际语义如下：
 
-- `sessionId`
-- `encryptBossId`
-- `encryptJobId`
-- `mid`
-- `action`
-- `confidence`
-- `threadId`
-- `openclawRunId`
+- `findConversation`
+  - 在当前 BOSS 会话列表里定位会话
+- `pullConversation`
+  - 打开并抓取会话，同时返回结构化 `openclawInput`
+- `sendMessage`
+  - 向当前 live chat 输入并发送文本
 
-## 20. 验收标准
+当前限制：
 
-### 20.1 Phase 1
+- 这些脚本不负责启动 worker
+- 需要 `bossConversationAgentMain` 已经运行并连接 daemon
 
-目标：
+## 11. 当前异常与阻断机制
 
-- 完成 session 映射和 thread 创建
-- 不自动发消息
+### 11.1 登录失效
 
-验收：
+登录失效时，worker 会退出并返回：
 
-- 新消息能稳定映射到同一 thread
-- 不同岗位不会串 thread
-- 同一条消息不会重复进入 OpenClaw
+- `LOGIN_STATUS_INVALID`
 
-### 20.2 Phase 2
+### 11.2 安全页 / 拒绝访问
 
-目标：
+命中以下 URL 会直接阻断：
 
-- 支持 `reply` 自动发送
+- `403.html`
+- `error.html`
+- `verify-slider`
+- `security_check=1`
 
-验收：
+此时 worker 会退出：
 
-- 发送前能执行二次确认
-- 回复发送后能落库
-- 同一条消息不会重复回复
+- `ACCESS_IS_DENIED`
 
-### 20.3 Phase 3
+### 11.3 OpenClaw 不可用
 
-目标：
+如果 OpenClaw 返回非法 JSON、调用超时或执行失败：
 
-- 开场白、追聊、问答统一走 OpenClaw
+- 当前 turn 会写成 `error`
+- session 会标记为 `blocked`
+- 不会降级回旧的一次性 LLM 路径
 
-验收：
+这一点与旧 PRD 预期是一致的，而且已经实现。
 
-- 新开聊和老会话均可进入统一 thread
-- 不再依赖旧的 one-shot prompt 生成路径
+## 12. 已实现与未完全实现的边界
 
-### 20.4 Phase 4
+### 12.1 已实现
 
-目标：
+- 固定 session key 与固定 thread id
+- OpenClaw 结构化动作协议
+- 低置信度转 `handoff`
+- SQLite session / turn / checkpoint 落库
+- BOSS conversation worker
+- Boss channel bridge
+- 基础 UI 配置与日志查看
 
-- 完成人工接管、低置信度转人工、风控阻断
+### 12.2 未完全实现或尚未统一
 
-验收：
+- 文档里提到的 `launcherAgent` 主链路仍主要是外围约定，不是当前会话 worker 的核心执行路径
+- 发送前的全部“二次确认清单”没有完整封装成单一校验模块
+- UI 目前没有会话级 `mark handoff / resume auto reply` 操作按钮
+- 文档中曾提到的更细粒度运营面板、敏感话题策略开关、会话级人工接管入口，目前尚未完整落地
+- 配置层同时保留 `conversationAgentId` 和 `agentId` 兼容字段，后续可以统一
 
-- 敏感问题不会自动误发
-- 安全页或登录失效时系统停止自动发信
+## 13. 结论
 
-## 21. 实施阶段建议
+当前仓库已经不是“准备接入 OpenClaw”，而是已经具备可运行的会话接管基础设施：
 
-### Phase 1
+- BOSS 页面负责消息通道与页面执行
+- GeekGeekRun 负责路由、落库、幂等和发送
+- OpenClaw 负责 thread 内的动作决策
 
-先做基础设施：
+因此后续文档更新应遵循一个原则：
 
-1. 新增数据表
-2. 新增 `conversation-session-store`
-3. 新增 `openclaw-bridge`
-4. 新增 `BOSS_CONVERSATION_AGENT_MAIN`
+- 已落地的能力按“当前实现”描述
+- 尚未完成的能力单独标成“当前限制”或“后续演进”
 
-### Phase 2
-
-完成自动回复闭环：
-
-1. 新增动作协议校验
-2. 新增二次确认逻辑
-3. 新增 turn log
-
-### Phase 3
-
-替换旧会话生成方式：
-
-1. 把追聊逻辑切到 OpenClaw
-2. 把开场白逻辑切到 OpenClaw
-3. 保留旧实现作为灰度回退路径
-
-### Phase 4
-
-增加恢复和运营能力：
-
-1. 人工接管
-2. 安全页阻断
-3. 低置信度策略
-4. 控制台与会话观察面板
-
-## 22. 主要风险
-
-### 22.1 会话串线
-
-风险：
-
-- sessionKey 设计不完整导致不同岗位串话
-
-措施：
-
-- 必须包含 `encryptJobId`
-- 增加唯一索引和回归用例
-
-### 22.2 重复回复
-
-风险：
-
-- 页面刷新、worker 重启或网络波动导致重复发送
-
-措施：
-
-- checkpoint 去重
-- 发送前二次确认
-- turn log 幂等检查
-
-### 22.3 OpenClaw 输出不稳定
-
-风险：
-
-- JSON 不合法
-- 动作不符合协议
-
-措施：
-
-- 加协议校验器
-- 不合法结果直接转 `wait` 或 `handoff`
-
-### 22.4 风控打断
-
-风险：
-
-- 页面切到安全页但系统仍试图继续发消息
-
-措施：
-
-- 发送前统一校验页面状态
-- 命中安全页直接阻断 worker
-
-## 23. 开放问题
-
-以下问题在实施前需要最终确认：
-
-1. OpenClaw thread 与 agent 的具体 API 形式是否固定
-2. 是否允许同一个会话在低置信度时生成“建议回复”给人工确认
-3. 是否需要按公司或岗位配置不同的 agent 策略
-4. 是否需要把图片、附件、链接消息也纳入 thread 输入
-5. 是否需要在 UI 中提供会话级开关和接管状态页
-
-## 24. 结论
-
-本 PRD 的核心不是再做一个“更聪明的自动回复器”，而是建立一个稳定的会话桥接架构：
-
-- BOSS 是消息通道
-- GeekGeekRun 是浏览器与执行层
-- OpenClaw 是 thread 与决策层
-
-只有按这个边界设计，后续才有可能稳定支持：
-
-- 长期会话记忆
-- 多岗位并行
-- 自动回复与人工接管共存
-- 风控后的可恢复运行
+不要再把已存在的 worker、bridge、数据表和 UI 写成“建议新增”。

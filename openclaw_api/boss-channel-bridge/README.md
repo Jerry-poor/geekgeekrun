@@ -4,7 +4,7 @@ This bridge exposes the Boss web chat as a peer-to-peer channel for OpenClaw mai
 
 Recommended role split:
 
-- `launcherAgent`: invoked from QQ bot, starts the main process and applies query conditions
+- `launcherAgent`: invoked from QQ bot, starts/stops the main process, applies query conditions, and must use `geekgeekrun-flow-runner` for all flow control
 - `conversationAgent`: bound to the Boss channel only, handles follow-up recruiter chat
 
 OpenClaw is responsible for:
@@ -12,6 +12,7 @@ OpenClaw is responsible for:
 - maintaining the main session bucket
 - deciding reply content
 - delegating specialist work to separate agents when needed
+- for QQ-triggered start/stop requests, interpreting the flow-runner JSON result instead of driving UI directly
 
 GeekGeekRun is responsible for:
 
@@ -52,3 +53,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw
 - These scripts do not start or stop workers. They only bridge channel-level actions.
 - `pullConversation` persists the current chat into the local database before returning the structured payload.
 - The recruiter conversation should be routed to the Boss-specific `conversationAgent`, not back into the QQ-triggered `launcherAgent`.
+- QQ-triggered stop requests belong to `launcherAgent`, and the agent should surface `runSummary` / `runSummaries` from the flow-runner stop result when available.

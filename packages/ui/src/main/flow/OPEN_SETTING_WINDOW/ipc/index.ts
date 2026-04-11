@@ -19,6 +19,7 @@ import {
   getJobLibrary,
   getJobHistoryByEncryptId,
   getMarkAsNotSuitRecord,
+  getRunStopSummary,
   getConversationSessionList,
   getConversationTurnLogList
 } from '../utils/db/index'
@@ -261,7 +262,7 @@ export default function initIpc() {
     return { runRecordId }
   })
 
-  ipcMain.handle('stop-geek-auto-start-chat-with-boss', async () => {
+  ipcMain.handle('stop-geek-auto-start-chat-with-boss', async (_, payload?: { runRecordId?: number }) => {
     mainWindow?.webContents.send('geek-auto-start-chat-with-boss-stopping')
     const p = new Promise((resolve) => {
       daemonEE.on('message', function handler(message) {
@@ -286,9 +287,10 @@ export default function initIpc() {
 
     await p
     mainWindow?.webContents.send('geek-auto-start-chat-with-boss-stopped')
+    return await getRunStopSummary(payload?.runRecordId)
   })
 
-  ipcMain.handle('stop-read-no-reply-auto-reminder', async () => {
+  ipcMain.handle('stop-read-no-reply-auto-reminder', async (_, payload?: { runRecordId?: number }) => {
     mainWindow?.webContents.send('read-no-reply-auto-reminder-stopping')
     const p = new Promise((resolve) => {
       daemonEE.on('message', function handler(message) {
@@ -313,9 +315,10 @@ export default function initIpc() {
 
     await p
     mainWindow?.webContents.send('read-no-reply-auto-reminder-stopped')
+    return await getRunStopSummary(payload?.runRecordId)
   })
 
-  ipcMain.handle('stop-boss-resume-sync', async () => {
+  ipcMain.handle('stop-boss-resume-sync', async (_, payload?: { runRecordId?: number }) => {
     mainWindow?.webContents.send('boss-resume-sync-stopping')
     const p = new Promise((resolve) => {
       daemonEE.on('message', function handler(message) {
@@ -340,6 +343,7 @@ export default function initIpc() {
 
     await p
     mainWindow?.webContents.send('boss-resume-sync-stopped')
+    return await getRunStopSummary(payload?.runRecordId)
   })
 
   ipcMain.handle('stop-boss-conversation-agent', async () => {

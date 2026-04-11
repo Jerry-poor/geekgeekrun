@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 
 $ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $DaemonClient = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\daemon-client.mjs'
+$SummaryScript = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\get-run-stop-summary.py'
 
 $WorkerId = switch ($Flow) {
   'auto-chat' { 'geekAutoStartWithBossMain' }
@@ -19,6 +20,23 @@ $UserMode = switch ($Flow) {
   'auto-chat' { 'geekAutoStartWithBoss' }
   'rechat' { 'readNoReplyAutoReminder' }
   'resume-sync' { 'bossResumeSync' }
+}
+
+$RunRecordId = $null
+try {
+  $statusJson = & node $DaemonClient get-status 2>$null
+  if ($LASTEXITCODE -eq 0 -and $statusJson) {
+    $status = $statusJson | ConvertFrom-Json
+    $targetWorker = @($status.workers | Where-Object { $_.workerId -eq $WorkerId }) | Select-Object -First 1
+    if ($targetWorker -and $targetWorker.args) {
+      $runRecordArg = @($targetWorker.args | Where-Object { $_ -like '--run-record-id=*' }) | Select-Object -First 1
+      if ($runRecordArg) {
+        $RunRecordId = [int]($runRecordArg -replace '^--run-record-id=', '')
+      }
+    }
+  }
+} catch {
+  $RunRecordId = $null
 }
 
 $StoppedViaDaemon = $false
@@ -52,11 +70,27 @@ Get-CimInstance Win32_Process |
     }
   }
 
+[object]$RunSummary = $null
+try {
+  $summaryArgs = @($SummaryScript, '--flow', $Flow)
+  if ($RunRecordId) {
+    $summaryArgs += @('--run-record-id', [string]$RunRecordId)
+  }
+  $summaryJson = & python $summaryArgs
+  if ($LASTEXITCODE -eq 0 -and $summaryJson) {
+    $RunSummary = $summaryJson | ConvertFrom-Json -Depth 8
+  }
+} catch {
+  $RunSummary = $null
+}
+
 [pscustomobject]@{
   success = $true
   flow = $Flow
   projectRoot = $ProjectRoot
   workerId = $WorkerId
+  runRecordId = $RunRecordId
   stoppedViaDaemon = $StoppedViaDaemon
   killedElectronPids = $killed
-} | ConvertTo-Json -Compress
+  runSummary = $RunSummary
+} | ConvertTo-Json -Depth 8

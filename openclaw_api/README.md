@@ -90,7 +90,12 @@ Recommended OpenClaw split:
 - QQ bot -> `launcherAgent`
   - starts the main process
   - applies filter conditions
-  - can use task-oriented skills
+  - must use `openclaw_api/geekgeekrun-flow-runner` as the flow-control skill
+  - for `stop-flow.ps1` and `stop-all.ps1`, must read `runSummary` or `runSummaries`
+  - when stop summary is present, should return:
+    - viewed job total
+    - greeted job total
+    - recent job samples when useful
 - Boss channel -> `conversationAgent`
   - consumes Boss messages only
   - uses the Boss channel bridge

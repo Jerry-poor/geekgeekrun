@@ -110,6 +110,14 @@ export const saveAndGetCurrentRunRecord = async () => {
   return res
 }
 
+export const getRunStopSummary = async (runRecordId?: number | null) => {
+  const res = await createWorkerPromise({
+    type: 'getRunStopSummary',
+    runRecordId
+  })
+  return res
+}
+
 export const getConversationSessionList = async ({ pageNo, pageSize }: Partial<PageReq> = {}) => {
   const res = await createWorkerPromise({
     type: 'getConversationSessionList',

@@ -74,7 +74,7 @@ const runMode = commandlineArgs['mode']
 
     // #region user entry
     case 'geekAutoStartWithBoss': {
-      app.dock?.hide()
+      app?.dock?.hide()
       await launchDaemon()
       const { isAlreadyRunning } = await runCommon({ mode: 'geekAutoStartWithBossMain' })
       if (isAlreadyRunning) {
@@ -83,7 +83,7 @@ const runMode = commandlineArgs['mode']
       break
     }
     case 'readNoReplyAutoReminder': {
-      app.dock?.hide()
+      app?.dock?.hide()
       await launchDaemon()
       const { isAlreadyRunning } = await runCommon({ mode: 'readNoReplyAutoReminderMain' })
       if (isAlreadyRunning) {
@@ -92,7 +92,7 @@ const runMode = commandlineArgs['mode']
       break
     }
     case 'bossResumeSync': {
-      app.dock?.hide()
+      app?.dock?.hide()
       await launchDaemon()
       const { isAlreadyRunning } = await runCommon({ mode: 'bossResumeSyncMain' })
       if (isAlreadyRunning) {
@@ -101,7 +101,7 @@ const runMode = commandlineArgs['mode']
       break
     }
     case 'bossConversationAgent': {
-      app.dock?.hide()
+      app?.dock?.hide()
       await launchDaemon()
       const { isAlreadyRunning } = await runCommon({ mode: 'bossConversationAgentMain' })
       if (isAlreadyRunning) {

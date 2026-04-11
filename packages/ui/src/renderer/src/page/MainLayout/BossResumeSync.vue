@@ -133,7 +133,9 @@ async function handleStart() {
 async function handleStop() {
   gtagRenderer('boss_resume_sync_stop_clicked')
   isStopping.value = true
-  await ipcRenderer.invoke('stop-boss-resume-sync')
+  await ipcRenderer.invoke('stop-boss-resume-sync', {
+    runRecordId: runRecordId.value
+  })
 }
 
 const handleWorkerExited = (_: unknown, payload: { workerId?: string; code?: number }) => {

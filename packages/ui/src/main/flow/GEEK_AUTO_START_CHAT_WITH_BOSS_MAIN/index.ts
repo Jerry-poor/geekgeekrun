@@ -3,7 +3,8 @@ import { app, dialog } from 'electron'
 import { SyncHook, AsyncSeriesHook } from 'tapable'
 import {
   readConfigFile,
-  getPublicDbFilePath
+  getPublicDbFilePath,
+  writeStorageFile
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 // import { pipeWriteRegardlessError } from '../utils/pipe'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
@@ -66,8 +67,50 @@ const initPlugins = (hooks) => {
 }
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
+const AUTO_CHAT_RUNTIME_STATUS_FILE = 'auto-chat-runtime-status.json'
+const recommendPageReadyTimeoutMs = (() => {
+  const raw = Number(process.env.AUTO_CHAT_RECOMMEND_PAGE_READY_TIMEOUT_MS)
+  if (Number.isFinite(raw) && raw > 0) {
+    return raw
+  }
+  return 5 * 60 * 1000
+})()
+
+async function writeAutoChatRuntimeStatus({
+  status,
+  reason = null
+}: {
+  status: 'pending' | 'fulfilled' | 'rejected'
+  reason?: string | null
+}) {
+  await writeStorageFile(AUTO_CHAT_RUNTIME_STATUS_FILE, {
+    flow: 'auto-chat',
+    runRecordId,
+    recommendPageReady: {
+      status,
+      reason
+    },
+    updatedAt: new Date().toISOString()
+  })
+}
+
+function exitApp(code = 0) {
+  if (app) {
+    app.exit(code)
+    return
+  }
+  process.exit(code)
+}
+
+function createRecommendPageReadyTimeoutReason() {
+  return `RECOMMEND_PAGE_READY_TIMEOUT after ${recommendPageReadyTimeoutMs}ms`
+}
+
 const runAutoChat = async () => {
-  app.dock?.hide()
+  app?.dock?.hide()
+  await writeAutoChatRuntimeStatus({
+    status: 'pending'
+  })
   let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
   if (!puppeteerExecutable) {
     try {
@@ -94,7 +137,7 @@ const runAutoChat = async () => {
         runRecordId
       }
     })
-    app.exit(AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE)
+    exitApp(AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE)
     return
   }
   sendToDaemon({
@@ -114,9 +157,48 @@ const runAutoChat = async () => {
   )
   process.on('disconnect', () => {
     closeBrowserWindow()
-    app.exit()
+    exitApp()
   })
   await initPuppeteer()
+  let recommendPageReady = false
+  let recommendPageReadyTimedOut = false
+  let recommendPageReadyTimeout: NodeJS.Timeout | null = null
+
+  const clearRecommendPageReadyTimeout = () => {
+    if (recommendPageReadyTimeout) {
+      clearTimeout(recommendPageReadyTimeout)
+      recommendPageReadyTimeout = null
+    }
+  }
+
+  const reportRecommendPageReadyRejected = (reason: string) => {
+    if (recommendPageReady) {
+      return
+    }
+    recommendPageReadyTimedOut = true
+    clearRecommendPageReadyTimeout()
+    void writeAutoChatRuntimeStatus({
+      status: 'rejected',
+      reason: reason.slice(0, 1000)
+    })
+    sendToDaemon({
+      type: 'worker-to-gui-message',
+      data: {
+        type: 'prerequisite-step-by-step-checkstep-by-step-check',
+        step: {
+          id: 'recommend-page-ready',
+          status: 'rejected'
+        },
+        runRecordId
+      }
+    })
+  }
+
+  recommendPageReadyTimeout = setTimeout(() => {
+    const reason = createRecommendPageReadyTimeoutReason()
+    console.warn(`[AutoChatStartupReadyReporter] ${reason}`)
+    reportRecommendPageReadyRejected(reason)
+  }, recommendPageReadyTimeoutMs)
 
   const hooks = {
     puppeteerLaunched: new SyncHook(['browser']),
@@ -136,6 +218,37 @@ const runAutoChat = async () => {
     sageTimeEnter: new AsyncSeriesHook(['args']),
     sageTimeExit: new AsyncSeriesHook(['args'])
   }
+
+  hooks.pageLoaded.tap('AutoChatStartupReadyReporter', () => {
+    recommendPageReady = true
+    clearRecommendPageReadyTimeout()
+    void writeAutoChatRuntimeStatus({
+      status: 'fulfilled'
+    })
+    sendToDaemon({
+      type: 'worker-to-gui-message',
+      data: {
+        type: 'prerequisite-step-by-step-checkstep-by-step-check',
+        step: {
+          id: 'recommend-page-ready',
+          status: 'fulfilled'
+        },
+        runRecordId
+      }
+    })
+  })
+
+  hooks.errorEncounter.tap('AutoChatStartupReadyReporter', (errorInfo) => {
+    const text = typeof errorInfo === 'string' ? errorInfo : stringifyErrorWithCause(errorInfo)
+    if (
+      text.includes('toRecommendPage.documentReady') ||
+      text.includes('toRecommendPage.recommendPageReady') ||
+      text.includes('Waiting failed: 30000ms exceeded')
+    ) {
+      reportRecommendPageReadyRejected(text)
+    }
+  })
+
   initPlugins(hooks)
 
   gtag('run_auto_chat_with_boss_main_ready')
@@ -149,6 +262,11 @@ const runAutoChat = async () => {
     } catch (err) {
       if (err instanceof Error) {
         if (err.message.includes('LOGIN_STATUS_INVALID')) {
+          clearRecommendPageReadyTimeout()
+          await writeAutoChatRuntimeStatus({
+            status: 'rejected',
+            reason: 'LOGIN_STATUS_INVALID'
+          })
           await dialog.showMessageBox({
             type: `error`,
             message: `登录状态无效`,
@@ -158,14 +276,29 @@ const runAutoChat = async () => {
           break
         }
         if (err.message.includes('ERR_INTERNET_DISCONNECTED')) {
+          clearRecommendPageReadyTimeout()
+          await writeAutoChatRuntimeStatus({
+            status: 'rejected',
+            reason: 'ERR_INTERNET_DISCONNECTED'
+          })
           process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ERR_INTERNET_DISCONNECTED)
           break
         }
         if (err.message.includes('ACCESS_IS_DENIED')) {
+          clearRecommendPageReadyTimeout()
+          await writeAutoChatRuntimeStatus({
+            status: 'rejected',
+            reason: 'ACCESS_IS_DENIED'
+          })
           process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ACCESS_IS_DENIED)
           break
         }
         if (err.message.includes(`Could not find Chrome`) || err.message.includes(`no executable was found`)) {
+          clearRecommendPageReadyTimeout()
+          await writeAutoChatRuntimeStatus({
+            status: 'rejected',
+            reason: 'PUPPETEER_IS_NOT_EXECUTABLE'
+          })
           process.exit(AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE)
           break
         }
@@ -174,7 +307,12 @@ const runAutoChat = async () => {
       console.error('[Run core main] Unhandled error detail:\n' + stringifyErrorWithCause(err))
       const shouldExit = await checkShouldExit()
       if (shouldExit) {
-        app.exit()
+        clearRecommendPageReadyTimeout()
+        await writeAutoChatRuntimeStatus({
+          status: 'rejected',
+          reason: typeof err === 'string' ? err : stringifyErrorWithCause(err).slice(0, 1000)
+        })
+        exitApp()
         return
       }
       console.log(
@@ -186,10 +324,12 @@ const runAutoChat = async () => {
 }
 
 export const waitForProcessHandShakeAndRunAutoChat = async () => {
-  await app.whenReady()
-  app.on('window-all-closed', (e) => {
-    e.preventDefault()
-  })
+  if (app) {
+    await app.whenReady()
+    app.on('window-all-closed', (e) => {
+      e.preventDefault()
+    })
+  }
   initPublicIpc()
   await connectToDaemon()
   await sendToDaemon(

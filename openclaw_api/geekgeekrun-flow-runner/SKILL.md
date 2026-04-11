@@ -31,6 +31,12 @@ Check one flow before acting:
 powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\status-flow.ps1" -Flow auto-chat
 ```
 
+For `auto-chat`, `status-flow.ps1` can also return `startupReady` from the repo runtime:
+
+- `startupReady.status = pending` means the worker started but the recommend page is not confirmed ready yet
+- `startupReady.status = fulfilled` means the recommend page is ready for real job scanning
+- `startupReady.status = rejected` means startup reached a known blocking error before the recommend page became ready
+
 Start one flow:
 
 ```powershell
@@ -45,11 +51,19 @@ Stop one flow:
 powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\stop-flow.ps1" -Flow auto-chat
 ```
 
+`stop-flow.ps1` now returns JSON that can include:
+
+- `runRecordId`
+- `runSummary.viewedJobs`
+- `runSummary.greetedJobs`
+
 Stop all managed flows:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\stop-all.ps1"
 ```
+
+`stop-all.ps1` now returns `runSummaries` for any managed flow that has a detectable `run-record-id`.
 
 ## Auto-Chat Rules
 

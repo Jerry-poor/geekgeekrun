@@ -25,7 +25,8 @@ export async function bootstrap() {
 }
 
 export async function launchBoss(browser: Browser) {
-  const page = (await browser.pages())[0]
+  const existingPages = await browser.pages()
+  const page = existingPages[0] ?? (await browser.newPage())
   const bossCookies = readStorageFile('boss-cookies.json')
   const bossLocalStorage = readStorageFile('boss-local-storage.json')
   //set cookies
@@ -45,6 +46,9 @@ export async function launchBoss(browser: Browser) {
     throw error
   }
   pageMapByName['boss'] = page
+  if (typeof page.bringToFront === 'function') {
+    await page.bringToFront().catch(() => void 0)
+  }
   page.once('close', () => {
     pageMapByName['boss'] = null
     const cp = browser.process()

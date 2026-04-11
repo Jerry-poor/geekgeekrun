@@ -281,6 +281,23 @@ export class RuntimeProtectionManager {
     return false
   }
 
+  markCurrentKeywordDegraded(reason = 'unknown') {
+    if (!this.currentKeyword) {
+      return false
+    }
+
+    this.degradedKeywords.add(this.currentKeyword)
+    console.warn(`[Protection] Keyword "${this.currentKeyword}" has degraded - ${reason}`)
+
+    if (this.keywordDegradationAction === 'stopRun') {
+      this._shouldStopRun = true
+      this._stopRunReason = `Keyword "${this.currentKeyword}" degraded due to ${reason}`
+      console.warn(`[Protection] Run will be stopped: ${this._stopRunReason}`)
+    }
+
+    return true
+  }
+
   isKeywordDegraded(keyword) {
     return this.degradedKeywords.has(keyword)
   }

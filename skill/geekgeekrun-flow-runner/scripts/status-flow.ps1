@@ -8,6 +8,8 @@ $ErrorActionPreference = 'Stop'
 
 $ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $DaemonClient = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\daemon-client.mjs'
+$StorageRoot = Join-Path $env:USERPROFILE '.geekgeekrun\storage'
+$AutoChatRuntimeStatusPath = Join-Path $StorageRoot 'auto-chat-runtime-status.json'
 
 $WorkerId = switch ($Flow) {
   'auto-chat' { 'geekAutoStartWithBossMain' }
@@ -50,6 +52,29 @@ $processes = @(
     Select-Object ProcessId, Name, CommandLine
 )
 
+$startupReady = $null
+if ($Flow -eq 'auto-chat' -and (Test-Path $AutoChatRuntimeStatusPath)) {
+  try {
+    $runtimeStatus = Get-Content -Path $AutoChatRuntimeStatusPath -Raw | ConvertFrom-Json
+    $runtimeRunRecordId = $null
+    if ($runtimeStatus.runRecordId) {
+      $runtimeRunRecordId = [int]$runtimeStatus.runRecordId
+    }
+    $workerRunRecordId = $null
+    if ($daemonWorker -and $daemonWorker.args) {
+      $workerRunRecordArg = @($daemonWorker.args | Where-Object { $_ -like '--run-record-id=*' }) | Select-Object -First 1
+      if ($workerRunRecordArg) {
+        $workerRunRecordId = [int]($workerRunRecordArg -replace '^--run-record-id=', '')
+      }
+    }
+    if (($null -eq $workerRunRecordId) -or ($runtimeRunRecordId -eq $workerRunRecordId)) {
+      $startupReady = $runtimeStatus.recommendPageReady
+    }
+  } catch {
+    $startupReady = $null
+  }
+}
+
 [pscustomobject]@{
   success = $true
   flow = $Flow
@@ -58,6 +83,7 @@ $processes = @(
   workerId = $WorkerId
   daemonReachable = $daemonReachable
   daemonWorker = $daemonWorker
+  startupReady = $startupReady
   processCount = @($processes).Count
   running = ($null -ne $daemonWorker) -or (@($processes).Count -gt 0)
   processes = @($processes)

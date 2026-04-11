@@ -4,7 +4,7 @@
   "expectJobTypeRegExpStr": "",
   "expectJobDescRegExpStr": "",
   "expectCompanies": [],
-  "blockCompanyNameRegExpStr": "",
+  "blockCompanyNameRegExpStr": "(外企德科|中软国际|软通动力|科锐国际|科瑞国际|博彦科技|文思海辉|东软集团|佰钧成|法本信息|拓保软件|纬创软件|诚迈科技|中电金信|信必优|德科信息|人瑞人才|万宝盛华|猎聘外包|外包|派遣|劳务派遣)",
   "jobDetailRegExpMatchLogic": 1,
   "expectSalaryCalculateWay": 1,
   "expectSalaryLow": null,

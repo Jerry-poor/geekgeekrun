@@ -264,9 +264,22 @@ type BossConversationRpcPayload = {
 }
 
 async function getFriendListData(page: Page) {
-  await page.waitForFunction(() => {
-    return Array.isArray(document.querySelector('.main-wrap .chat-user')?.__vue__?.list)
-  })
+  try {
+    await page.waitForFunction(
+      () => {
+        return Array.isArray(document.querySelector('.main-wrap .chat-user')?.__vue__?.list)
+      },
+      {
+        timeout: 5000
+      }
+    )
+  } catch {
+    const currentUrl = page.url() ?? ''
+    if (isSecurityOrDeniedUrl(currentUrl)) {
+      throw new Error('ACCESS_IS_DENIED')
+    }
+    throw new Error('BOSS_FRIEND_LIST_NOT_READY')
+  }
   return (await page.evaluate(
     `document.querySelector('.main-wrap .chat-user')?.__vue__?.list`
   )) as Array<ChatListItem>
@@ -553,12 +566,12 @@ const mainLoop = async () => {
   }
 
   browser = await bootstrap()
-  await Promise.all([launchBoss(browser)])
+  const bossPage = await launchBoss(browser)
   await sleep(1000)
-  pageMapByName.boss!.bringToFront()
+  await bossPage?.bringToFront?.().catch(() => void 0)
   await sleep(2000)
 
-  const currentPageUrl = pageMapByName.boss!.url() ?? ''
+  const currentPageUrl = pageMapByName.boss?.url?.() ?? bossPage?.url?.() ?? ''
   if (currentPageUrl.startsWith('https://www.zhipin.com/web/user/')) {
     writeStorageFile('boss-cookies.json', [])
     throw new Error('LOGIN_STATUS_INVALID')
@@ -748,11 +761,13 @@ const mainLoop = async () => {
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
 
 export async function runEntry() {
-  app.dock?.hide()
-  await app.whenReady()
-  app.on('window-all-closed', (e) => {
-    e.preventDefault()
-  })
+  app?.dock?.hide()
+  if (app) {
+    await app.whenReady()
+    app.on('window-all-closed', (e) => {
+      e.preventDefault()
+    })
+  }
   initPublicIpc()
   await connectToDaemon()
   await sendToDaemon(

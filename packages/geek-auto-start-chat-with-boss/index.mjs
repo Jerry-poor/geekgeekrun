@@ -43,6 +43,13 @@ import {
   evaluateJobForListSkip
 } from './evaluation.mjs'
 import { createRuntimeProtectionManager } from './runtime-protection.mjs'
+const puppeteerUserDataDir = (() => {
+  const rawValue = process.env.GGR_PUPPETEER_USER_DATA_DIR
+  if (!rawValue || typeof rawValue !== 'string') {
+    return ''
+  }
+  return rawValue.trim()
+})()
 const flattedCityList = []
   ; (cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
     const firstChar = it.firstChar
@@ -87,6 +94,68 @@ function stringifyErrorWithCause(err) {
     fragments.push(String(currentErr))
   }
   return fragments.join('\n')
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function normalizeKeywordTokens(keyword) {
+  return String(keyword ?? '')
+    .toLowerCase()
+    .split(/[\s/|,_-]+/)
+    .map(token => token.trim())
+    .filter(Boolean)
+}
+
+function checkIfSearchKeywordMatchesJob(jobData, keyword) {
+  const rawKeyword = String(keyword ?? '').trim()
+  if (!rawKeyword) {
+    return true
+  }
+
+  const haystack = [
+    jobData?.jobName,
+    jobData?.positionName,
+    jobData?.postDescription,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+
+  if (!haystack) {
+    return false
+  }
+
+  const exactKeywordRegExp = new RegExp(escapeRegExp(rawKeyword), 'i')
+  if (exactKeywordRegExp.test(haystack)) {
+    return true
+  }
+
+  const keywordTokens = normalizeKeywordTokens(rawKeyword)
+  if (keywordTokens.length > 1) {
+    return keywordTokens.every(token => haystack.includes(token))
+  }
+
+  return haystack.includes(rawKeyword.toLowerCase())
+}
+
+function detectSearchKeywordDrift(jobListData, keyword) {
+  const candidateList = Array.isArray(jobListData) ? jobListData.slice(0, 5) : []
+  if (!keyword || candidateList.length < 5) {
+    return {
+      drifted: false,
+      checkedCount: candidateList.length,
+      matchedCount: 0
+    }
+  }
+
+  const matchedCount = candidateList.filter(jobData => checkIfSearchKeywordMatchesJob(jobData, keyword)).length
+  return {
+    drifted: matchedCount === 0,
+    checkedCount: candidateList.length,
+    matchedCount
+  }
 }
 
 async function getChatConfirmDiagnostics(page) {
@@ -283,6 +352,58 @@ async function getRecommendJobDetailSnapshot() {
   )
 }
 
+async function getPageDebugSnapshot() {
+  if (!page || page.isClosed()) {
+    return {
+      url: '',
+      title: '',
+      readyState: 'closed',
+      hasPageMain: false,
+      hasJobList: false,
+      hasJobDetail: false,
+      hasLoginHint: false,
+      hasSecurityText: false,
+      textSnippet: ''
+    }
+  }
+
+  const [title, snapshot] = await Promise.all([
+    page.title().catch(() => ''),
+    safeEvaluatePage(
+      () => page.evaluate(() => {
+        const text = document.body?.innerText ?? ''
+        return {
+          readyState: document.readyState,
+          hasPageMain: !!document.querySelector('.page-jobs-main'),
+          hasJobList: !!document.querySelector('ul.rec-job-list'),
+          hasJobDetail: !!document.querySelector('.job-detail-box'),
+          hasLoginHint: /登录\/注册|登录账号，查看更多好职位|立即登录/.test(text),
+          hasSecurityText: /安全验证|验证通过后继续访问|请完成验证|security/i.test(text),
+          textSnippet: text.replace(/\s+/g, ' ').trim().slice(0, 240)
+        }
+      }),
+      {
+        defaultValue: {
+          readyState: 'unknown',
+          hasPageMain: false,
+          hasJobList: false,
+          hasJobDetail: false,
+          hasLoginHint: false,
+          hasSecurityText: false,
+          textSnippet: ''
+        },
+        label: 'pageDebugSnapshot'
+      }
+    )
+  ])
+
+  return {
+    url: page.url(),
+    title,
+    ...snapshot
+  }
+}
+
 async function waitForPageConditionWithRecovery(run, {
   tag,
   timeoutContext = 'page condition',
@@ -318,7 +439,11 @@ async function waitForPageConditionWithRecovery(run, {
       ) {
         retryCount++
         const errorKind = isIgnorablePageLifecycleError(err) ? 'Lifecycle changed' : 'Timeout'
+        const debugSnapshot = await getPageDebugSnapshot()
         console.warn(`[${timeoutContext}] ${errorKind} on ${currentUrl}, retry ${retryCount}/${maxRetryCount}.`)
+        console.warn(
+          `[${timeoutContext}] Snapshot: ${JSON.stringify(debugSnapshot)}`
+        )
         await sleep(retryDelayMs)
         continue
       }
@@ -1609,6 +1734,11 @@ async function toRecommendPage(hooks) {
                 })
                 throw new Error('CANNOT_FIND_EXCEPT_JOB_IN_THIS_FILTER_CONDITION')
               }
+              async function getRecommendJobListElProxy() {
+                const nextProxy = await page.waitForSelector('.job-list-container .rec-job-list', { timeout: 5 * 1000 })
+                recommendJobListElProxy = nextProxy
+                return nextProxy
+              }
               let jobListData = []
               async function updateJobListData() {
                 jobListData = await safeEvaluatePage(
@@ -1624,8 +1754,27 @@ async function toRecommendPage(hooks) {
                     blockJobNotSuit.add(it.encryptJobId)
                   }
                 })
+                const currentSource = computedSourceList[currentSourceIndex]
+                if (currentSource?.type === 'search' && currentSource.keyword) {
+                  const driftCheckResult = detectSearchKeywordDrift(jobListData, currentSource.keyword)
+                  if (driftCheckResult.drifted) {
+                    console.warn(
+                      `[SearchKeywordDrift] Keyword "${currentSource.keyword}" drifted out of the current recommendation list after checking ${driftCheckResult.checkedCount} jobs.`
+                    )
+                    runtimeProtectionManager.markCurrentKeywordDegraded('top search results no longer match the current keyword')
+                    return {
+                      keywordDrifted: true
+                    }
+                  }
+                }
+                return {
+                  keywordDrifted: false
+                }
               }
-              await updateJobListData()
+              let updateJobListResult = await updateJobListData()
+              if (updateJobListResult?.keywordDrifted) {
+                throw new Error('RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE')
+              }
 
               let hasReachLastPage = false
               let targetJobIndex = -1
@@ -1651,7 +1800,22 @@ async function toRecommendPage(hooks) {
                 let tempTargetJobIndexToCheckDetail = getTempTargetJobIndexToCheckDetail()
                 while (tempTargetJobIndexToCheckDetail < 0 && !hasReachLastPage) {
                   // fetch new
-                  const recommendJobListElBBox = await recommendJobListElProxy.boundingBox()
+                  let recommendJobListElBBox
+                  try {
+                    const currentRecommendJobListElProxy = await getRecommendJobListElProxy()
+                    recommendJobListElBBox = await currentRecommendJobListElProxy.boundingBox()
+                  } catch (err) {
+                    if (isIgnorablePageLifecycleError(err)) {
+                      console.warn('[toRecommendPage] Recommend list lifecycle changed while preparing next page fetch, retry current candidate.')
+                      await waitForRecommendPageReady().catch(() => void 0)
+                      continue continueFind
+                    }
+                    throw err
+                  }
+                  if (!recommendJobListElBBox) {
+                    await waitForRecommendPageReady().catch(() => void 0)
+                    continue continueFind
+                  }
                   const windowInnerHeight = await page.evaluate('window.innerHeight')
                   await page.mouse.move(
                     recommendJobListElBBox.x + recommendJobListElBBox.width / 2,
@@ -1687,7 +1851,10 @@ async function toRecommendPage(hooks) {
                     hooks
                   })
                   await sleep(5000)
-                  await updateJobListData()
+                  updateJobListResult = await updateJobListData()
+                  if (updateJobListResult?.keywordDrifted) {
+                    throw new Error('RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE')
+                  }
                   tempTargetJobIndexToCheckDetail = getTempTargetJobIndexToCheckDetail()
                 }
 
@@ -1699,35 +1866,49 @@ async function toRecommendPage(hooks) {
 
                 //#region here to check detail
                 if (tempTargetJobIndexToCheckDetail >= 0) {
-                  // scroll that target element into view
-                  await page.evaluate(`
-                    targetEl = document.querySelector("ul.rec-job-list").children[${tempTargetJobIndexToCheckDetail}]
-                    targetEl.scrollIntoView({
-                      behavior: 'smooth',
-                      block: ${Math.random() > 0.5 ? '\'center\'' : '\'end\''}
-                    })
-                  `)
+                  try {
+                    // scroll that target element into view
+                    await page.evaluate(`
+                      targetEl = document.querySelector("ul.rec-job-list").children[${tempTargetJobIndexToCheckDetail}]
+                      targetEl.scrollIntoView({
+                        behavior: 'smooth',
+                        block: ${Math.random() > 0.5 ? '\'center\'' : '\'end\''}
+                      })
+                    `)
 
-                  await sleepWithRandomDelay(200)
+                    await sleepWithRandomDelay(200)
 
-                  if (tempTargetJobIndexToCheckDetail === 0) {
-                  } else {
-                    const recommendJobItemList = await recommendJobListElProxy.$$('ul.rec-job-list li.job-card-box')
-                    const targetJobElProxy = recommendJobItemList[tempTargetJobIndexToCheckDetail]
-                    // click that element
-                    await sleep(500)
-                    await targetJobElProxy.click()
-                    await page.waitForResponse(
-                      response => {
-                        if (
-                          response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/job/detail.json')
-                        ) {
-                          return true
-                        }
-                        return false
+                    if (tempTargetJobIndexToCheckDetail === 0) {
+                    } else {
+                      const currentRecommendJobListElProxy = await getRecommendJobListElProxy()
+                      const recommendJobItemList = await currentRecommendJobListElProxy.$$('ul.rec-job-list li.job-card-box')
+                      const targetJobElProxy = recommendJobItemList[tempTargetJobIndexToCheckDetail]
+                      if (!targetJobElProxy) {
+                        await waitForRecommendPageReady().catch(() => void 0)
+                        continue continueFind
                       }
-                    );
-                    await sleepWithRandomDelay(2000)
+                      // click that element
+                      await sleep(500)
+                      await targetJobElProxy.click()
+                      await page.waitForResponse(
+                        response => {
+                          if (
+                            response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/job/detail.json')
+                          ) {
+                            return true
+                          }
+                          return false
+                        }
+                      );
+                      await sleepWithRandomDelay(2000)
+                    }
+                  } catch (err) {
+                    if (isIgnorablePageLifecycleError(err)) {
+                      console.warn('[toRecommendPage] Recommend list lifecycle changed while opening job detail, retry current candidate.')
+                      await waitForRecommendPageReady().catch(() => void 0)
+                      continue continueFind
+                    }
+                    throw err
                   }
                   await waitForSageTimeOrJustContinue({
                     tag: 'afterJobDetailFetched',
@@ -2245,7 +2426,16 @@ async function toRecommendPage(hooks) {
           }
           const handleAddFriendResponse = async (res) => {
             const chatRemindDialog = res?.zpData?.bizData?.chatRemindDialog
+            const chatRemindTitle = chatRemindDialog?.title ?? ''
             const chatRemindContent = chatRemindDialog?.content ?? ''
+            const isWorkExpMismatchReminder = (
+              res?.zpData?.bizCode === 1
+              && chatRemindDialog?.blockLevel === 0
+              && (
+                /工作经历不匹配/.test(chatRemindTitle)
+                || /工作经历不匹配/.test(chatRemindContent)
+              )
+            )
             const shouldConfirmContinue = (
               res?.zpData?.bizCode === 1
               && (
@@ -2310,6 +2500,18 @@ async function toRecommendPage(hooks) {
               await storeStorage(page).catch(() => void 0)
               throw new Error('STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT')
             }
+            else if (isWorkExpMismatchReminder) {
+              console.warn(
+                '[ChatStartupSkippedDueToWorkExpMismatch]',
+                JSON.stringify({
+                  title: chatRemindTitle,
+                  content: chatRemindContent,
+                  encryptJobId: targetJobData?.jobInfo?.encryptId ?? null,
+                  encryptBossId: targetJobData?.jobInfo?.encryptUserId ?? null
+                })
+              )
+              throw new Error('STARTUP_CHAT_ERROR_DUE_TO_WORK_EXP_MISMATCH')
+            }
             else {
               console.error(
                 JSON.stringify(res, null, 2)
@@ -2335,6 +2537,33 @@ async function toRecommendPage(hooks) {
                 console.error(msg)
                 await sleep(nextTrySeconds * 1000)
                 throw err
+              }
+              case 'STARTUP_CHAT_ERROR_DUE_TO_WORK_EXP_MISMATCH': {
+                try {
+                  blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                  if (isSearchKeywordDegradationEnabled) {
+                    runtimeProtectionManager.recordJobRejected()
+                    if (runtimeProtectionManager.checkKeywordDegradation()) {
+                      throw new Error('RUNTIME_PROTECTION_SKIP_CURRENT_SOURCE')
+                    }
+                  }
+                  await hooks.jobMarkedAsNotSuit.promise(targetJobData, {
+                    markFrom: ChatStartupFrom.AutoFromRecommendList,
+                    markReason: MarkAsNotSuitReason.JOB_WORK_EXP_NOT_SUIT,
+                    extInfo: {
+                      title: '工作经历不匹配',
+                      content: 'BOSS blocked startup chat because work experience does not match.'
+                    },
+                    markOp: MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL,
+                    jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
+                  })
+                } catch (markErr) {
+                  console.warn(
+                    '[ChatStartupSkippedDueToWorkExpMismatch] Failed to store local not-suit record.',
+                    stringifyErrorWithCause(markErr)
+                  )
+                }
+                continue iterateFilterCondition;
               }
               case 'STARTUP_CHAT_ERROR_WITH_UNKNOWN_ERROR': {
                 hooks.errorEncounter?.call([err.message, err.stack].join('\n'))
@@ -2383,14 +2612,19 @@ export async function mainLoop(hooks) {
     await initPuppeteer()
   }
   try {
-    browser = await puppeteer.launch({
+    const launchOptions = {
       headless: false,
       ignoreHTTPSErrors: true,
       defaultViewport: {
         width: 1440,
         height: 900 - 140,
       }
-    })
+    }
+    if (puppeteerUserDataDir) {
+      launchOptions.userDataDir = puppeteerUserDataDir
+      console.log(`[initPuppeteer] Using fixed userDataDir: ${puppeteerUserDataDir}`)
+    }
+    browser = await puppeteer.launch(launchOptions)
     hooks.puppeteerLaunched?.call(browser)
     try {
       (await import('node:fs')).writeFileSync('F:\\Git\\geekgeekrun\\ops\\browser_ws.txt', browser.wsEndpoint())

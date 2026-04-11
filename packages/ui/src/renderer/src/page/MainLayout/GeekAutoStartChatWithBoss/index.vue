@@ -1829,7 +1829,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch, nextTick, onUnmounted } from 'vue'
-import { ElForm, ElMessage } from 'element-plus'
+import { ElForm, ElMessage, ElMessageBox } from 'element-plus'
 import { QuestionFilled, ArrowDown } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import AnyCombineBossRecommendFilter from '@renderer/features/AnyCombineBossRecommendFilter/index.vue'
@@ -2569,12 +2569,52 @@ onUnmounted(() => {
 })
 
 const isStopButtonLoading = ref(false)
+function buildRunStopSummaryHtml(summary) {
+  if (!summary) {
+    return ''
+  }
+  const viewedItems = summary.viewedJobs?.items ?? []
+  const greetedItems = summary.greetedJobs?.items ?? []
+  const renderItem = (item) => {
+    const title = item.jobName || item.positionName || item.encryptJobId || '-'
+    const companyName = item.companyName || '-'
+    const bossName = item.bossName || '-'
+    const actions = Array.isArray(item.actions) ? item.actions.join(' / ') : '已打招呼'
+    return `<li><b>${title}</b> | ${companyName} | ${bossName} | ${actions}</li>`
+  }
+  return [
+    `<div>本轮已查看岗位：<b>${summary.viewedJobs?.total ?? 0}</b></div>`,
+    viewedItems.length
+      ? `<ul style="padding-left: 18px; margin: 8px 0;">${viewedItems
+          .slice(0, 20)
+          .map(renderItem)
+          .join('')}</ul>`
+      : '<div style="margin: 8px 0;">无</div>',
+    `<div>本轮已打招呼：<b>${summary.greetedJobs?.total ?? 0}</b></div>`,
+    greetedItems.length
+      ? `<ul style="padding-left: 18px; margin: 8px 0;">${greetedItems
+          .slice(0, 20)
+          .map(renderItem)
+          .join('')}</ul>`
+      : '<div style="margin: 8px 0;">无</div>'
+  ].join('')
+}
+
 const handleStopButtonClick = async () => {
   gtagRenderer('gascwb_stop_button_clicked')
   isStopButtonLoading.value = true
   try {
-    await electron.ipcRenderer.invoke('stop-geek-auto-start-chat-with-boss')
+    const summary = await electron.ipcRenderer.invoke('stop-geek-auto-start-chat-with-boss', {
+      runRecordId: runRecordId.value
+    })
     runningOverlayRef.value?.hide()
+    const summaryHtml = buildRunStopSummaryHtml(summary)
+    if (summaryHtml) {
+      await ElMessageBox.alert(summaryHtml, '本轮任务摘要', {
+        dangerouslyUseHTMLString: true,
+        confirmButtonText: '关闭'
+      })
+    }
   } finally {
     isStopButtonLoading.value = false
   }
