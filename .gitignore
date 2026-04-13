@@ -2,4 +2,6 @@ node_modules
 database.sqlite
 .env.local
 .runtime/
+__pycache__/
+*.pyc
 

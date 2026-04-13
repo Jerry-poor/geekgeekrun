@@ -73,6 +73,39 @@
   - 用于 BOSS recruiter 会话
   - 只负责 BOSS 对话决策
 
+### 3.4 Skill 镜像维护
+
+默认情况下，`skill/geekgeekrun-flow-runner` 仍应视为本仓库内的主维护副本。  
+`openclaw_api/geekgeekrun-flow-runner` 是供 OpenClaw 侧消费的镜像副本。
+
+但如果 OpenClaw 侧已经先发生了必要修改，可以先从 `openclaw_api` 反向拉回 `skill`，再继续以 `skill` 为主维护。
+
+同步脚本：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\ops\sync-openclaw-skill.ps1"
+```
+
+持续监听本地 skill 改动并同步到 OpenClaw 镜像：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\ops\sync-openclaw-skill.ps1" -Watch
+```
+
+同步规则：
+
+- 默认方向是从 `skill/<name>` 覆盖到 `openclaw_api/<name>`
+- 若需要把 OpenClaw 侧改动回拉到主 skill，可执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\ops\sync-openclaw-skill.ps1" -Direction pull
+```
+
+- 默认会删除镜像侧多余文件
+- 会忽略 `__pycache__` 与 `.pyc`
+- 正常情况下应只修改主副本，再执行同步脚本
+- 如果先改了 OpenClaw 镜像，应先执行一次 `-Direction pull`，避免后续 `push` 把变更覆盖掉
+
 但需要注意：当前主代码真正直接调用的是 `conversationAgentId / agentId`。  
 `launcherAgentId` 主要体现在配置和外围文档约定中，而不是当前会话 worker 的核心执行路径。
 

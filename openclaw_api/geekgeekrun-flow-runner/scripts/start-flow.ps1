@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $ElectronExe = Join-Path $ProjectRoot 'node_modules\electron\dist\electron.exe'
 $UiEntry = Join-Path $ProjectRoot 'packages\ui'
-$PatchScript = Join-Path $PSScriptRoot 'apply-boss-config-patch.mjs'
+$PatchScript = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\apply-boss-config-patch.mjs'
 
 $Mode = switch ($Flow) {
   'auto-chat' { 'geekAutoStartWithBoss' }

@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
-$DaemonClient = Join-Path $PSScriptRoot 'daemon-client.mjs'
+$DaemonClient = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\daemon-client.mjs'
 $StorageRoot = Join-Path $env:USERPROFILE '.geekgeekrun\storage'
 $AutoChatRuntimeStatusPath = Join-Path $StorageRoot 'auto-chat-runtime-status.json'
 

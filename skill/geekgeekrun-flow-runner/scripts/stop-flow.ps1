@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $DaemonClient = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\daemon-client.mjs'
 $SummaryScript = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\get-run-stop-summary.py'
+$StopRequestedAt = (Get-Date).ToUniversalTime().ToString('o')
 
 $WorkerId = switch ($Flow) {
   'auto-chat' { 'geekAutoStartWithBossMain' }
@@ -39,6 +40,38 @@ try {
   $RunRecordId = $null
 }
 
+$MatchedProcesses = @(
+  Get-CimInstance Win32_Process |
+    Where-Object {
+      $commandLine = $_.CommandLine
+      $_.Name -eq 'electron.exe' -and
+      $commandLine -and
+      $commandLine -like "*$ProjectRoot*" -and
+      @(@("--mode=$UserMode", "--mode=$WorkerId") | Where-Object { $commandLine -like "*$_*" }).Count -gt 0
+    }
+)
+
+$FallbackStartedAt = $null
+if (-not $RunRecordId -and @($MatchedProcesses).Count -gt 0) {
+  $creationTimes = @(
+    $MatchedProcesses |
+      ForEach-Object {
+        try {
+          if ($_.CreationDate) {
+            [System.Management.ManagementDateTimeConverter]::ToDateTime($_.CreationDate)
+          }
+        } catch {
+        }
+      } |
+      Where-Object { $_ -is [datetime] }
+  )
+  if (@($creationTimes).Count -gt 0) {
+    $FallbackStartedAt = (
+      ($creationTimes | Sort-Object | Select-Object -First 1).ToUniversalTime().ToString('o')
+    )
+  }
+}
+
 $StoppedViaDaemon = $false
 try {
   & node $DaemonClient stop-worker $WorkerId 2>$null | Out-Null
@@ -52,16 +85,8 @@ try {
 
 Start-Sleep -Seconds 2
 
-$patterns = @("--mode=$UserMode", "--mode=$WorkerId")
 $killed = @()
-Get-CimInstance Win32_Process |
-  Where-Object {
-    $commandLine = $_.CommandLine
-    $_.Name -eq 'electron.exe' -and
-    $commandLine -and
-    $commandLine -like "*$ProjectRoot*" -and
-    @($patterns | Where-Object { $commandLine -like "*$_*" }).Count -gt 0
-  } |
+$MatchedProcesses |
   ForEach-Object {
     try {
       Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop
@@ -75,8 +100,17 @@ try {
   $summaryArgs = @($SummaryScript, '--flow', $Flow)
   if ($RunRecordId) {
     $summaryArgs += @('--run-record-id', [string]$RunRecordId)
+  } elseif ($FallbackStartedAt) {
+    $summaryArgs += @('--started-at', $FallbackStartedAt, '--stopped-at', $StopRequestedAt)
   }
-  $summaryJson = & python $summaryArgs
+  $summaryOutput = (& python $summaryArgs 2>&1) | ForEach-Object {
+    if ($_ -is [System.Management.Automation.ErrorRecord]) {
+      $_.ToString()
+    } else {
+      [string]$_
+    }
+  }
+  $summaryJson = ($summaryOutput -join [System.Environment]::NewLine).Trim()
   if ($LASTEXITCODE -eq 0 -and $summaryJson) {
     $RunSummary = $summaryJson | ConvertFrom-Json -Depth 8
   }
@@ -90,6 +124,8 @@ try {
   projectRoot = $ProjectRoot
   workerId = $WorkerId
   runRecordId = $RunRecordId
+  fallbackStartedAt = $FallbackStartedAt
+  stopRequestedAt = $StopRequestedAt
   stoppedViaDaemon = $StoppedViaDaemon
   killedElectronPids = $killed
   runSummary = $RunSummary

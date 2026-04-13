@@ -57,6 +57,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\ge
 - `runSummary.viewedJobs`
 - `runSummary.greetedJobs`
 
+Important:
+
+- `stop-flow.ps1` inline `runSummary` is best-effort.
+- If `runRecordId` exists, OpenClaw should immediately run a second query with `get-run-stop-summary.py` and use that result as the authoritative shutdown summary.
+- Do not treat inline `runSummary` as sufficient by itself when `runRecordId` is available.
+
+Authoritative follow-up query:
+
+```powershell
+python "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\get-run-stop-summary.py" --flow auto-chat --run-record-id "<runRecordId>"
+```
+
 Stop all managed flows:
 
 ```powershell

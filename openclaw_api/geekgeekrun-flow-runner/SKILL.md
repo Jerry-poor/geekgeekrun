@@ -5,7 +5,7 @@ description: "Schedule GeekGeekRun business flows by calling the repo's PowerShe
 
 # GeekGeekRun Flow Runner
 
-Use this skill as a thin orchestration layer over the repo scripts in [`F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner`](F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner). Do not click the UI or automate browser actions from the skill. Only call the scripts and interpret their JSON output.
+Use this skill as a thin orchestration layer over the repo scripts in [`F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner`](F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner). Do not click the UI or automate browser actions from the skill. Only call the scripts and interpret their JSON output.
 
 ## Available Flows
 
@@ -18,7 +18,7 @@ Use this skill as a thin orchestration layer over the repo scripts in [`F:\Git\g
 Use absolute script paths when invoking PowerShell:
 
 ```powershell
-$GGR_SCRIPTS = "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts"
+$GGR_SCRIPTS = "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts"
 ```
 
 The scripts resolve the repo root from their own location. Do not hardcode `F:\Git\geekgeekrun` anywhere outside the command lines.
@@ -28,7 +28,7 @@ The scripts resolve the repo root from their own location. Do not hardcode `F:\G
 Check one flow before acting:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\status-flow.ps1" -Flow auto-chat
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\status-flow.ps1" -Flow auto-chat
 ```
 
 For `auto-chat`, `status-flow.ps1` can also return `startupReady` from the repo runtime:
@@ -40,15 +40,15 @@ For `auto-chat`, `status-flow.ps1` can also return `startupReady` from the repo 
 Start one flow:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\start-auto-chat.ps1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\start-rechat.ps1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\start-resume-sync.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\start-auto-chat.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\start-rechat.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\start-resume-sync.ps1"
 ```
 
 Stop one flow:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\stop-flow.ps1" -Flow auto-chat
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\stop-flow.ps1" -Flow auto-chat
 ```
 
 `stop-flow.ps1` now returns JSON that can include:
@@ -57,10 +57,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw
 - `runSummary.viewedJobs`
 - `runSummary.greetedJobs`
 
+Important:
+
+- `stop-flow.ps1` inline `runSummary` is best-effort.
+- If `runRecordId` exists, OpenClaw should immediately run a second query with `get-run-stop-summary.py` and use that result as the authoritative shutdown summary.
+- Do not treat inline `runSummary` as sufficient by itself when `runRecordId` is available.
+
+Authoritative follow-up query:
+
+```powershell
+python "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\get-run-stop-summary.py" --flow auto-chat --run-record-id "<runRecordId>"
+```
+
 Stop all managed flows:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\stop-all.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\stop-all.ps1"
 ```
 
 `stop-all.ps1` now returns `runSummaries` for any managed flow that has a detectable `run-record-id`.
@@ -69,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw
 
 `start-auto-chat.ps1` now has a repo-managed default profile strategy. If no arguments are passed, it reads:
 
-- [`F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\defaults\auto-chat.json`](F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\defaults\auto-chat.json)
+- [`F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\defaults\auto-chat.json`](F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\defaults\auto-chat.json)
 
 The default scheme is:
 
@@ -79,13 +91,13 @@ The default scheme is:
 Use plain startup first:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\start-auto-chat.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\start-auto-chat.ps1"
 ```
 
 If auto-chat needs a temporary override, pass `-UserDataDir`.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\start-auto-chat.ps1" -UserDataDir "F:\Git\geekgeekrun\.runtime\user-data\auto-chat"
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\start-auto-chat.ps1" -UserDataDir "F:\Git\geekgeekrun\.runtime\user-data\auto-chat"
 ```
 
 When `-UserDataDir` is provided and `-SessionInjectionMode` is omitted, the script defaults to `none`. Keep that default unless you are intentionally running a session-injection experiment.
@@ -99,7 +111,7 @@ Start scripts accept either `-ConfigPatchJson` or `-ConfigPatchFile`. They patch
 Example:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\openclaw_api\geekgeekrun-flow-runner\scripts\start-rechat.ps1" -ConfigPatchJson '{"expectSalaryLow":9,"expectSalaryHigh":20}'
+powershell -NoProfile -ExecutionPolicy Bypass -File "F:\Git\geekgeekrun\skill\geekgeekrun-flow-runner\scripts\start-rechat.ps1" -ConfigPatchJson '{"expectSalaryLow":9,"expectSalaryHigh":20}'
 ```
 
 ## Expected OpenClaw Flow

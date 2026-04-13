@@ -3,29 +3,9 @@ param()
 $ErrorActionPreference = 'Stop'
 
 $ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
-$DaemonClient = Join-Path $PSScriptRoot 'daemon-client.mjs'
-$SummaryScript = Join-Path $PSScriptRoot 'get-run-stop-summary.py'
-
-function New-EmptyRunSummary {
-  param(
-    [string]$SummaryFlow,
-    [Nullable[int]]$SummaryRunRecordId
-  )
-
-  return [pscustomobject]@{
-    success = $true
-    flow = $SummaryFlow
-    runRecordId = $SummaryRunRecordId
-    viewedJobs = [pscustomobject]@{
-      total = 0
-      items = @()
-    }
-    greetedJobs = [pscustomobject]@{
-      total = 0
-      items = @()
-    }
-  }
-}
+$DaemonClient = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\daemon-client.mjs'
+$SummaryScript = Join-Path $ProjectRoot 'skill\geekgeekrun-flow-runner\scripts\get-run-stop-summary.py'
+$StopRequestedAt = (Get-Date).ToUniversalTime().ToString('o')
 
 $workerIds = @()
 $workerRunInfoList = @()
@@ -53,6 +33,12 @@ try {
           workerId = $_.workerId
           flow = $flow
           runRecordId = $runRecordId
+          userMode = switch ($_.workerId) {
+            'geekAutoStartWithBossMain' { 'geekAutoStartWithBoss' }
+            'readNoReplyAutoReminderMain' { 'readNoReplyAutoReminder' }
+            'bossResumeSyncMain' { 'bossResumeSync' }
+            default { '' }
+          }
         }
       }
     )
@@ -73,8 +59,6 @@ foreach ($workerId in $workerIds) {
   }
 }
 
-Start-Sleep -Seconds 2
-
 $patterns = @(
   '--mode=launchDaemon',
   '--mode=geekAutoStartWithBoss',
@@ -85,15 +69,50 @@ $patterns = @(
   '--mode=bossResumeSyncMain'
 )
 
+$matchedProcesses = @(
+  Get-CimInstance Win32_Process |
+    Where-Object {
+      $commandLine = $_.CommandLine
+      $_.Name -eq 'electron.exe' -and
+      $commandLine -and
+      $commandLine -like "*$ProjectRoot*" -and
+      @($patterns | Where-Object { $commandLine -like "*$_*" }).Count -gt 0
+    }
+)
+
+foreach ($workerRunInfo in $workerRunInfoList) {
+  if ($workerRunInfo.runRecordId -or -not $workerRunInfo.userMode) {
+    continue
+  }
+  $creationTimes = @(
+    $matchedProcesses |
+      Where-Object {
+        $_.CommandLine -and (
+          $_.CommandLine -like "*--mode=$($workerRunInfo.userMode)*" -or
+          $_.CommandLine -like "*--mode=$($workerRunInfo.workerId)*"
+        )
+      } |
+      ForEach-Object {
+        try {
+          if ($_.CreationDate) {
+            [System.Management.ManagementDateTimeConverter]::ToDateTime($_.CreationDate)
+          }
+        } catch {
+        }
+      } |
+      Where-Object { $_ -is [datetime] }
+  )
+  if (@($creationTimes).Count -gt 0) {
+    $workerRunInfo | Add-Member -NotePropertyName fallbackStartedAt -NotePropertyValue (
+      ($creationTimes | Sort-Object | Select-Object -First 1).ToUniversalTime().ToString('o')
+    ) -Force
+  }
+}
+
+Start-Sleep -Seconds 2
+
 $killed = @()
-Get-CimInstance Win32_Process |
-  Where-Object {
-    $commandLine = $_.CommandLine
-    $_.Name -eq 'electron.exe' -and
-    $commandLine -and
-    $commandLine -like "*$ProjectRoot*" -and
-    @($patterns | Where-Object { $commandLine -like "*$_*" }).Count -gt 0
-  } |
+$matchedProcesses |
   ForEach-Object {
     try {
       Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop
@@ -107,19 +126,26 @@ foreach ($workerRunInfo in $workerRunInfoList) {
   if (-not $workerRunInfo.flow) {
     continue
   }
-  $summary = New-EmptyRunSummary -SummaryFlow $workerRunInfo.flow -SummaryRunRecordId $workerRunInfo.runRecordId
   try {
     $summaryArgs = @($SummaryScript, '--flow', $workerRunInfo.flow)
     if ($workerRunInfo.runRecordId) {
       $summaryArgs += @('--run-record-id', [string]$workerRunInfo.runRecordId)
+    } elseif ($workerRunInfo.fallbackStartedAt) {
+      $summaryArgs += @('--started-at', [string]$workerRunInfo.fallbackStartedAt, '--stopped-at', $StopRequestedAt)
     }
-    $summaryJson = (& python $summaryArgs) -join [System.Environment]::NewLine
+    $summaryOutput = (& python $summaryArgs 2>&1) | ForEach-Object {
+      if ($_ -is [System.Management.Automation.ErrorRecord]) {
+        $_.ToString()
+      } else {
+        [string]$_
+      }
+    }
+    $summaryJson = ($summaryOutput -join [System.Environment]::NewLine).Trim()
     if ($LASTEXITCODE -eq 0 -and $summaryJson) {
-      $summary = $summaryJson | ConvertFrom-Json -Depth 8
+      $RunSummaries += ($summaryJson | ConvertFrom-Json -Depth 8)
     }
   } catch {
   }
-  $RunSummaries += $summary
 }
 
 [pscustomobject]@{
