@@ -1,0 +1,1295 @@
+{
+  "passedSignalDistribution": {
+    "titleHit+descriptionHit": 1,
+    "positionTypeHit+descriptionHit": 5,
+    "positionTypeHit": 2,
+    "descriptionHit": 6,
+    "descriptionHit+regexHit": 2
+  },
+  "passed": [
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI训练工程师（LLM方向）",
+      "positionName": "数据标注/AI训练师",
+      "salaryDesc": "10-15K",
+      "brandName": "日浩集团",
+      "score": 2,
+      "hits": [
+        "titleHit",
+        "descriptionHit"
+      ],
+      "id": "a8841efb778265a30nV82du5FVFU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "10-15K",
+      "brandName": "协同物流",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "a81425e6ced123c30nd-2dm_E1FX"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI开发工程师（应届生）",
+      "positionName": "算法工程师",
+      "salaryDesc": "10-15K",
+      "brandName": "任子行",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "a1f8f34fe2f8b1150nd529y6ElJU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI算法应用工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "12-15K",
+      "brandName": "共达地",
+      "score": 1,
+      "hits": [
+        "positionTypeHit"
+      ],
+      "id": "27b3d42aa25c12390nVz09W1ElRV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI 流程优化工程师",
+      "positionName": "工业工程师(IE)",
+      "salaryDesc": "15-20K",
+      "brandName": "深圳市福群工艺制品",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "eaa56f2b31b0e52a0nd73d68ElZW"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "博士后-人工智能算法工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "12-18K",
+      "brandName": "数据管理中心",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "258b7598fd5652dd0nZ72Ny5ElBR"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI工程师（应届生）",
+      "positionName": "算法工程师",
+      "salaryDesc": "12-18K·15薪",
+      "brandName": "CET中电技术",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "2ed12ed3d64902550nd43Nm_FVZT"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "提示词工程师（AI）",
+      "positionName": "Python",
+      "salaryDesc": "10-15K",
+      "brandName": "深圳友蜜生活科技",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "2c8bb340900d91f20nZ429u_EFRQ"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai开发工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "12-13K",
+      "brandName": "深圳华云信息系统科技",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "8951e28db900d1760nZ-2t-8GVRU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI 应用工程师-实习生(A158547)",
+      "positionName": "Python",
+      "salaryDesc": "10-15K",
+      "brandName": "逸文科技",
+      "score": 1.5,
+      "hits": [
+        "descriptionHit",
+        "regexHit"
+      ],
+      "id": "a1b6bd5e5101de300nZy3tu0ElRQ"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "资深AI工程师 / 资深数据科学家",
+      "positionName": "机器学习",
+      "salaryDesc": "15-20K",
+      "brandName": "广益鹏",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "d878ae56eecdd2610nd609i6EVRW"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "GEO自动化工程师 / AI增长工程师",
+      "positionName": "Python",
+      "salaryDesc": "9-14K",
+      "brandName": "风起传播",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "3db401f3dade8a640nd739q9FVVU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI开发工程师（Python方向）",
+      "positionName": "Python",
+      "salaryDesc": "9-14K",
+      "brandName": "深圳吉欧",
+      "score": 1.5,
+      "hits": [
+        "descriptionHit",
+        "regexHit"
+      ],
+      "id": "77f51d3da4907c8f03xy3Nm6FVVZ"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "数据库与人工智能开发工程师",
+      "positionName": "Python",
+      "salaryDesc": "11-20K",
+      "brandName": "九有数据库",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "2e8406e5ef5d879303Z-09u0EFpY"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "边缘计算AI软件工程师(J10084)",
+      "positionName": "C/C++",
+      "salaryDesc": "15-18K",
+      "brandName": "Giada",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "4e76eab8ca05b67d0nV43N6_E1VX"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI算法工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "11-15K·13薪",
+      "brandName": "九川智能",
+      "score": 1,
+      "hits": [
+        "positionTypeHit"
+      ],
+      "id": "7dad2bab330a92b50nV42du4FlVX"
+    }
+  ],
+  "suspectPassedByBusinessPolicy": [
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI训练工程师（LLM方向）",
+      "positionName": "数据标注/AI训练师",
+      "salaryDesc": "10-15K",
+      "brandName": "日浩集团",
+      "score": 2,
+      "hits": [
+        "titleHit",
+        "descriptionHit"
+      ],
+      "id": "a8841efb778265a30nV82du5FVFU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "10-15K",
+      "brandName": "协同物流",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "a81425e6ced123c30nd-2dm_E1FX"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI开发工程师（应届生）",
+      "positionName": "算法工程师",
+      "salaryDesc": "10-15K",
+      "brandName": "任子行",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "a1f8f34fe2f8b1150nd529y6ElJU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI算法应用工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "12-15K",
+      "brandName": "共达地",
+      "score": 1,
+      "hits": [
+        "positionTypeHit"
+      ],
+      "id": "27b3d42aa25c12390nVz09W1ElRV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI 流程优化工程师",
+      "positionName": "工业工程师(IE)",
+      "salaryDesc": "15-20K",
+      "brandName": "深圳市福群工艺制品",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "eaa56f2b31b0e52a0nd73d68ElZW"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "博士后-人工智能算法工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "12-18K",
+      "brandName": "数据管理中心",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "258b7598fd5652dd0nZ72Ny5ElBR"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI工程师（应届生）",
+      "positionName": "算法工程师",
+      "salaryDesc": "12-18K·15薪",
+      "brandName": "CET中电技术",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "2ed12ed3d64902550nd43Nm_FVZT"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "提示词工程师（AI）",
+      "positionName": "Python",
+      "salaryDesc": "10-15K",
+      "brandName": "深圳友蜜生活科技",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "2c8bb340900d91f20nZ429u_EFRQ"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai开发工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "12-13K",
+      "brandName": "深圳华云信息系统科技",
+      "score": 2,
+      "hits": [
+        "positionTypeHit",
+        "descriptionHit"
+      ],
+      "id": "8951e28db900d1760nZ-2t-8GVRU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "资深AI工程师 / 资深数据科学家",
+      "positionName": "机器学习",
+      "salaryDesc": "15-20K",
+      "brandName": "广益鹏",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "d878ae56eecdd2610nd609i6EVRW"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "GEO自动化工程师 / AI增长工程师",
+      "positionName": "Python",
+      "salaryDesc": "9-14K",
+      "brandName": "风起传播",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "3db401f3dade8a640nd739q9FVVU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "数据库与人工智能开发工程师",
+      "positionName": "Python",
+      "salaryDesc": "11-20K",
+      "brandName": "九有数据库",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "2e8406e5ef5d879303Z-09u0EFpY"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "边缘计算AI软件工程师(J10084)",
+      "positionName": "C/C++",
+      "salaryDesc": "15-18K",
+      "brandName": "Giada",
+      "score": 1,
+      "hits": [
+        "descriptionHit"
+      ],
+      "id": "4e76eab8ca05b67d0nV43N6_E1VX"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI算法工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "11-15K·13薪",
+      "brandName": "九川智能",
+      "score": 1,
+      "hits": [
+        "positionTypeHit"
+      ],
+      "id": "7dad2bab330a92b50nV42du4FlVX"
+    }
+  ],
+  "rejectedReasonDistribution": {
+    "exclusionKeyword": 11,
+    "exclusionKeyword+techStack": 2,
+    "techStack": 1,
+    "active": 3,
+    "combinedScoreBelowThreshold": 7,
+    "active+exclusionKeyword": 2,
+    "companyName": 1,
+    "active+combinedScoreBelowThreshold": 4
+  },
+  "rejectedExamples": [
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "具身智能应用工程师",
+      "positionName": "售前技术支持",
+      "salaryDesc": "12-20K·13薪",
+      "brandName": "广东天机智能",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "positionType",
+          "keyword": "售前技术支持"
+        }
+      },
+      "id": "16d6aa5299c2cc380nR92N-4FlpW"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "ai应用工程师",
+      "positionName": "机器学习",
+      "salaryDesc": "12-18K",
+      "brandName": "深圳天畔科技有限公司",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "description",
+          "keyword": "RPA"
+        }
+      },
+      "id": "8f43797cb36f2ef80nd-3NS6F1ZW"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "AI应用工程师",
+      "positionName": "运维开发工程师",
+      "salaryDesc": "12-18K",
+      "brandName": "微埃",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "description",
+          "keyword": "实施"
+        }
+      },
+      "id": "9bc2150b0c5d5fa50nZz29q_FFZW"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "ai应用工程师",
+      "positionName": "AI产品经理",
+      "salaryDesc": "15-20K·15薪",
+      "brandName": "莱宝高科",
+      "reasons": [
+        "exclusionKeyword",
+        "techStack"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "positionType",
+          "keyword": "产品经理"
+        },
+        "techStackNotMatch": true
+      },
+      "id": "305d3e08447c987c0nV82tW7FlFU"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "AI算法应用工程师",
+      "positionName": "售前技术支持",
+      "salaryDesc": "10-15K·13薪",
+      "brandName": "共达地",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "positionType",
+          "keyword": "售前技术支持"
+        }
+      },
+      "id": "e1070bf066b426100nV539-8FFNT"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "ai应用工程师（无人机方向）",
+      "positionName": "大模型算法",
+      "salaryDesc": "12-18K",
+      "brandName": "智远无人机",
+      "reasons": [
+        "techStack"
+      ],
+      "signals": {
+        "techStackNotMatch": true
+      },
+      "id": "f73e15ff62587cd10nZ_39S-FlFU"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "AI增效工程师",
+      "positionName": "算法工程师",
+      "salaryDesc": "10-15K",
+      "brandName": "英诺创新",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "description",
+          "keyword": "售后"
+        }
+      },
+      "id": "9fa646353cdf152b0nZ83du0F1tS"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "AI应用工程师",
+      "positionName": "机器学习",
+      "salaryDesc": "15-20K",
+      "brandName": "艾谷瑞",
+      "reasons": [
+        "active"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "本月活跃",
+          "activeIndex": 7
+        },
+        "combinedMatching": {
+          "score": 2,
+          "threshold": 1,
+          "titleHit": true,
+          "descriptionHit": true
+        }
+      },
+      "id": "facfe707df273ebd1HJ_2tu5EltS"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "AI应用工程师",
+      "positionName": "大模型算法",
+      "salaryDesc": "10-15K",
+      "brandName": "盒子科技",
+      "reasons": [
+        "active"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "本月活跃",
+          "activeIndex": 7
+        },
+        "combinedMatching": {
+          "score": 2.5,
+          "threshold": 1,
+          "titleHit": true,
+          "descriptionHit": true,
+          "regexHit": true
+        }
+      },
+      "id": "8976082d185b96080nZ-2967F1VZ"
+    },
+    {
+      "keyword": "AI应用工程师",
+      "jobName": "AI应用工程师（双休 近地铁 跨境电商）",
+      "positionName": "Python",
+      "salaryDesc": "10-15K",
+      "brandName": "微铸",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "description",
+          "keyword": "RPA"
+        }
+      },
+      "id": "35f9585b281ad24d0nZ_3tS0FlNV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI工程师",
+      "positionName": "搜索算法",
+      "salaryDesc": "12-20K",
+      "brandName": "智立方",
+      "reasons": [
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "3b0800c7ccfa2fc00nd62dm9EFdU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI 开发工程师",
+      "positionName": "AI产品经理",
+      "salaryDesc": "12-18K",
+      "brandName": "达人带货信息咨询",
+      "reasons": [
+        "exclusionKeyword",
+        "techStack"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "positionType",
+          "keyword": "产品经理"
+        },
+        "techStackNotMatch": true
+      },
+      "id": "aef947d314283a310nd-09-8EFJY"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI Agent工程师（10-15K，双休）",
+      "positionName": "数据开发",
+      "salaryDesc": "10-15K·13薪",
+      "brandName": "思力铭科技",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "description",
+          "keyword": "RPA"
+        }
+      },
+      "id": "6dac2d6b1df261dc0nZz0t27FFtY"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI提示词工程师（高端汝器/茶器/珠宝方向）",
+      "positionName": "数据标注/AI训练师",
+      "salaryDesc": "12-20K",
+      "brandName": "仁慈佑物汝窑",
+      "reasons": [
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "d2e2cac1871dd8f10nVy0tq5EVBS"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI应用工程师（双休 近地铁 跨境电商）",
+      "positionName": "Python",
+      "salaryDesc": "10-15K",
+      "brandName": "微铸",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "description",
+          "keyword": "RPA"
+        }
+      },
+      "id": "35f9585b281ad24d0nZ_3tS0FlNV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI Agent开发工程师（双休+跨境）",
+      "positionName": "机器学习",
+      "salaryDesc": "13-18K·13薪",
+      "brandName": "南伽科技",
+      "reasons": [
+        "active"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "近半年活跃",
+          "activeIndex": 2
+        },
+        "combinedMatching": {
+          "score": 2,
+          "threshold": 1,
+          "titleHit": true,
+          "descriptionHit": true
+        }
+      },
+      "id": "b4f30a12f6454c3403N52N26ElRQ"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "金蝶AI星空/苍穹平台开发工程师",
+      "positionName": "Java",
+      "salaryDesc": "12-18K",
+      "brandName": "金源码",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "positionType",
+          "keyword": "Java"
+        }
+      },
+      "id": "3e584f1cdf8219be0nZ83967EFpR"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI 自动化工程师",
+      "positionName": "Python",
+      "salaryDesc": "10-15K",
+      "brandName": "即刻跨境",
+      "reasons": [
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "fdf1136000b5c3e40nd72dW4GFVW"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI数据工程师",
+      "positionName": "Python",
+      "salaryDesc": "11-18K",
+      "brandName": "深圳市格瑞普电池...",
+      "reasons": [
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "9a23722ccf9ce6b60nd70t-7E1VW"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI人工智能工程师",
+      "positionName": "自然语言处理算法",
+      "salaryDesc": "13-20K",
+      "brandName": "龙汇云聚数据科技",
+      "reasons": [
+        "active",
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "半年前活跃",
+          "activeIndex": 1
+        },
+        "exclusionKeywordHit": {
+          "field": "description",
+          "keyword": "实施"
+        }
+      },
+      "id": "a3b0c942bb8a181903R-2tq_ElZV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "华为2027实习生-AI 应用工程师",
+      "positionName": "机器学习",
+      "salaryDesc": "9-11K",
+      "brandName": "杭州华为云计算",
+      "reasons": [
+        "companyName"
+      ],
+      "signals": {
+        "companyNameBlocked": true,
+        "combinedMatching": {
+          "score": 1,
+          "threshold": 1,
+          "descriptionHit": true
+        }
+      },
+      "id": "574c457697f379fe0nZ83tu5EVJV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI工程师/机器学习",
+      "positionName": "机器学习",
+      "salaryDesc": "13-20K·14薪",
+      "brandName": "深碳科技",
+      "reasons": [
+        "active",
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "半年前活跃",
+          "activeIndex": 1
+        },
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "884f37b80710572003J939W7GVNW"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai软件工程师",
+      "positionName": "Java",
+      "salaryDesc": "15-18K",
+      "brandName": "思创力维",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "positionType",
+          "keyword": "Java"
+        }
+      },
+      "id": "073b2c5a6dc17cd60nZ80965E1NU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI/Python工程师",
+      "positionName": "Python",
+      "salaryDesc": "9-14K",
+      "brandName": "深圳平康医疗",
+      "reasons": [
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "combinedMatching": {
+          "score": 0.5,
+          "threshold": 1,
+          "regexHit": true
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0.5,
+          "threshold": 1
+        }
+      },
+      "id": "2a03fd2fcad363cd03F_2N60EVdU"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI开发工程师",
+      "positionName": "Java",
+      "salaryDesc": "10-15K",
+      "brandName": "深圳财富在线科技",
+      "reasons": [
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "exclusionKeywordHit": {
+          "field": "positionType",
+          "keyword": "Java"
+        }
+      },
+      "id": "073be45cf402f85a0nZ539W-GVpV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "AI 软件工程师",
+      "positionName": "C/C++",
+      "salaryDesc": "12-20K·13薪",
+      "brandName": "华泓智能",
+      "reasons": [
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "db3ddd0d2edb2ab41HRz39S0EFRQ"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai人工智能工程师",
+      "positionName": "高性能计算工程师",
+      "salaryDesc": "15-20K·13薪",
+      "brandName": "盛拓沙",
+      "reasons": [
+        "active",
+        "exclusionKeyword"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "半年前活跃",
+          "activeIndex": 1
+        },
+        "exclusionKeywordHit": {
+          "field": "description",
+          "keyword": "实施"
+        }
+      },
+      "id": "82aca1f99da360201HN83Ny-ElFZ"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai工程师",
+      "positionName": "风控算法",
+      "salaryDesc": "10-15K·14薪",
+      "brandName": "品飞电商",
+      "reasons": [
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "bafdd0525efab90d0nd70t25EVpR"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai工程师",
+      "positionName": "Python",
+      "salaryDesc": "15-16K",
+      "brandName": "星威力",
+      "reasons": [
+        "active",
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "半年前活跃",
+          "activeIndex": 1
+        },
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "fef61ecaf41ea1381HJ_29-5EVVV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "人工智能应用研发工程师",
+      "positionName": "机器学习",
+      "salaryDesc": "12-18K",
+      "brandName": "SCOPE",
+      "reasons": [
+        "active",
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "2月内活跃",
+          "activeIndex": 6
+        },
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "8eda9f994765a7631XR82Nu0E1JV"
+    },
+    {
+      "keyword": "AI工程师",
+      "jobName": "ai人工智能工程师",
+      "positionName": "深度学习",
+      "salaryDesc": "10-15K·13薪",
+      "brandName": "即讯科技",
+      "reasons": [
+        "active",
+        "combinedScoreBelowThreshold"
+      ],
+      "signals": {
+        "bossInactive": {
+          "activeTimeDesc": "半年前活跃",
+          "activeIndex": 1
+        },
+        "combinedMatching": {
+          "score": 0,
+          "threshold": 1
+        },
+        "combinedScoreBelowThreshold": {
+          "score": 0,
+          "threshold": 1
+        }
+      },
+      "id": "0cf84e8803f179b91HN80920FlZU"
+    }
+  ],
+  "listSkipReasonCountsForAiKeywords": {
+    "work_exp_not_match_no_op": 11,
+    "company_scale_not_match": 52,
+    "salary_not_match_no_op": 99,
+    "combined_exclusion_title": 28
+  },
+  "listSkipExamplesForAiKeywords": {
+    "work_exp_not_match_no_op": [
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI 应用开发工程师",
+        "salaryDesc": "400-500元/天",
+        "brandName": "LAZADA",
+        "positionName": null,
+        "id": "e655293c6847c5fb0nd439S4FFtR"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI  Agent应用工程师（实习生）-27届优先",
+        "salaryDesc": "450-700元/天",
+        "brandName": "华为",
+        "positionName": null,
+        "id": "75929a9fc8f238530nZ6392_GVZZ"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI 模型 实习工程师",
+        "salaryDesc": "400-500元/天",
+        "brandName": "华为云计算",
+        "positionName": null,
+        "id": "92aef1c9e2b4d7fe0nd539--FlNR"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI Infra工程师",
+        "salaryDesc": "300-500元/天",
+        "brandName": "华为技术",
+        "positionName": null,
+        "id": "ae700eccda52596d0nd439-1GVtU"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI 工程师（优秀可转正）",
+        "salaryDesc": "300-400元/天",
+        "brandName": "流思数字科技",
+        "positionName": null,
+        "id": "c5351ff545ab27e90nVy09m_ElJQ"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "实习-跨境电商AI工程师",
+        "salaryDesc": "150-250元/天",
+        "brandName": "深圳前海跨睿科技",
+        "positionName": null,
+        "id": "d3759c9fb82c06d60nRy09q4FFpX"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "ai工程师",
+        "salaryDesc": "150-200元/天",
+        "brandName": "深圳喜为智慧科技...",
+        "positionName": null,
+        "id": "0958ac070dd1575f03Z73t64GVVV"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI工程师",
+        "salaryDesc": "500-1000元/天",
+        "brandName": "阿里巴巴集团",
+        "positionName": null,
+        "id": "b5c5d89958f143a80nZy2N6-GFtZ"
+      }
+    ],
+    "company_scale_not_match": [
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "ai应用工程师",
+        "salaryDesc": "20-35K·15薪",
+        "brandName": "中国某大型智能硬件/消费电子公司",
+        "positionName": null,
+        "id": "f3dc9a01f5e6f21d0nV_0tq8E1NT"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI模型评测工程师（Prompt/Agent方向）",
+        "salaryDesc": "8-11K",
+        "brandName": "北京软通动力云计...",
+        "positionName": null,
+        "id": "b16f1c95d17c36aa0nd-2tS-EFNW"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "全栈工程师（AI+跨境电商应用方向）",
+        "salaryDesc": "9-14K·13薪",
+        "brandName": "增量科技",
+        "positionName": null,
+        "id": "306e574a4be587640nZ52dm6E1FQ"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI模型评测工程师（Prompt/Agent方向）",
+        "salaryDesc": "8-11K",
+        "brandName": "北京软通动力云计...",
+        "positionName": null,
+        "id": "b16f1c95d17c36aa0nd-2tS-EFNW"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "ai工程师",
+        "salaryDesc": "8-13K",
+        "brandName": "小马出海",
+        "positionName": null,
+        "id": "a5fa1866534353050nZ_2Ni8FVZR"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "ai工程师",
+        "salaryDesc": "15-25K",
+        "brandName": "智译网络",
+        "positionName": null,
+        "id": "3e140851c5ecdedb0nd43NW-E1tW"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI 工程师",
+        "salaryDesc": "7-12K",
+        "brandName": "广州市特长生教育...",
+        "positionName": null,
+        "id": "03d1e2adbf49ac880nR52N21ElVV"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI infra全栈工程师",
+        "salaryDesc": "15-30K·14薪",
+        "brandName": "华为技术有限公司",
+        "positionName": null,
+        "id": "9cfeb124cde3c74d03N73tS9GVdS"
+      }
+    ],
+    "salary_not_match_no_op": [
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI应用工程师（AI运营方向）",
+        "salaryDesc": "8-12K·13薪",
+        "brandName": "洞见方舟",
+        "positionName": null,
+        "id": "7c0df0e1a2cd41cb0nd62NS4EldS"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI大模型算法工程师",
+        "salaryDesc": "15-30K·14薪",
+        "brandName": "北京外企德科人力...",
+        "positionName": null,
+        "id": "73a2294d0b6ee86e0nR92t-1F1NS"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI应用工程师（连锁餐饮）",
+        "salaryDesc": "8-11K",
+        "brandName": "圣丰城酒家",
+        "positionName": null,
+        "id": "4af2cbfb124689580nd539W7GVNV"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI应用研发工程师",
+        "salaryDesc": "25-40K",
+        "brandName": "某知名互联网公司",
+        "positionName": null,
+        "id": "7dad11c3ad792be00nd52N65EVVV"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI应用工程师（电商）",
+        "salaryDesc": "15-25K·13薪",
+        "brandName": "古古美美",
+        "positionName": null,
+        "id": "f612f9b33eaea6290nZ83Nu8F1tQ"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI大模型应用开发工程师",
+        "salaryDesc": "15-28K",
+        "brandName": "深圳计算科学研究...",
+        "positionName": null,
+        "id": "24fdac864ec9aa320nRz3t-7EVBU"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "ai应用工程师",
+        "salaryDesc": "7-9K·13薪",
+        "brandName": "深圳市凯悦实业",
+        "positionName": null,
+        "id": "37beeaf8650a879e0nd-3tS4FlBT"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "ai应用工程师",
+        "salaryDesc": "15-25K",
+        "brandName": "零点科技",
+        "positionName": null,
+        "id": "55c00cfb11b15f5d0nd-09W-EFtQ"
+      }
+    ],
+    "combined_exclusion_title": [
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "数字化实施工程师（AI应用方向）",
+        "salaryDesc": "11-18K",
+        "brandName": "超越飞科技",
+        "positionName": null,
+        "id": "daa51bd4ed744bb70nZz3tm6EVVZ"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "全栈/AI 应用开发工程师",
+        "salaryDesc": "10-15K·16薪",
+        "brandName": "矩阵起源",
+        "positionName": null,
+        "id": "666b00fd5e28d5230nd52t69FVtZ"
+      },
+      {
+        "keyword": "AI应用工程师",
+        "jobName": "AI Agent 开发工程师-户外机器人公司社招",
+        "salaryDesc": "20-35K·15薪",
+        "brandName": "广州某大型智能硬件公司",
+        "positionName": null,
+        "id": "08ede13f0e8e9c4e0nd409u1F1VQ"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "全栈开发工程师（AI方向 / 外贸SaaS）",
+        "salaryDesc": "10-15K",
+        "brandName": "海度科技",
+        "positionName": null,
+        "id": "a48261a4e09035810nd-2NW_GFdT"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "全栈/AI 应用开发工程师",
+        "salaryDesc": "10-15K·16薪",
+        "brandName": "矩阵起源",
+        "positionName": null,
+        "id": "666b00fd5e28d5230nd52t69FVtZ"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI+RPA开发工程师",
+        "salaryDesc": "18-30K",
+        "brandName": "热像科技 FOTRIC",
+        "positionName": null,
+        "id": "881cd8677214fa300nZ539q7E1ZV"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "电商RPA+AI自动化工程师",
+        "salaryDesc": "9-13K·13薪",
+        "brandName": "亿星引力",
+        "positionName": null,
+        "id": "a4ae7cb0872a3eca0nd-3d26F1JU"
+      },
+      {
+        "keyword": "AI工程师",
+        "jobName": "AI 全栈开发工程师",
+        "salaryDesc": "12-24K·13薪",
+        "brandName": "极光通讯",
+        "positionName": null,
+        "id": "ad4004d46eebfaca0nV_3Ny8E1BX"
+      }
+    ]
+  }
+}

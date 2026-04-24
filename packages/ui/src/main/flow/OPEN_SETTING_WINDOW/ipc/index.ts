@@ -76,6 +76,7 @@ export default function initIpc() {
     promiseArr.push(writeConfigFile('dingtalk.json', dingtalkConfig))
 
     const bossConfig = readConfigFile('boss.json')
+    const commonJobConditionConfig = readConfigFile('common-job-condition-config.json') ?? {}
     if (hasOwn(payload, 'anyCombineRecommendJobFilter')) {
       bossConfig.anyCombineRecommendJobFilter = payload.anyCombineRecommendJobFilter
     }
@@ -194,7 +195,50 @@ export default function initIpc() {
       bossConfig.searchKeywordDegradation = payload.searchKeywordDegradation
     }
 
+    if (bossConfig.fieldsForUseCommonConfig?.city && hasOwn(payload, 'expectCityList')) {
+      commonJobConditionConfig.expectCityList = payload.expectCityList
+    }
+
+    if (bossConfig.fieldsForUseCommonConfig?.salary) {
+      if (hasOwn(payload, 'expectSalaryCalculateWay')) {
+        commonJobConditionConfig.expectSalaryCalculateWay = payload.expectSalaryCalculateWay
+      }
+      if (hasOwn(payload, 'expectSalaryLow')) {
+        commonJobConditionConfig.expectSalaryLow = payload.expectSalaryLow
+      }
+      if (hasOwn(payload, 'expectSalaryHigh')) {
+        commonJobConditionConfig.expectSalaryHigh = payload.expectSalaryHigh
+      }
+    }
+
+    if (bossConfig.fieldsForUseCommonConfig?.jobDetail) {
+      if (hasOwn(payload, 'expectJobNameRegExpStr')) {
+        commonJobConditionConfig.expectJobNameRegExpStr = payload.expectJobNameRegExpStr
+      }
+      if (hasOwn(payload, 'expectJobTypeRegExpStr')) {
+        commonJobConditionConfig.expectJobTypeRegExpStr = payload.expectJobTypeRegExpStr
+      }
+      if (hasOwn(payload, 'expectJobDescRegExpStr')) {
+        commonJobConditionConfig.expectJobDescRegExpStr = payload.expectJobDescRegExpStr
+      }
+      if (hasOwn(payload, 'jobDetailRegExpMatchLogic')) {
+        commonJobConditionConfig.jobDetailRegExpMatchLogic = payload.jobDetailRegExpMatchLogic
+      }
+    }
+
+    if (
+      bossConfig.fieldsForUseCommonConfig?.blockCompanyNameRegExpStr &&
+      hasOwn(payload, 'blockCompanyNameRegExpStr')
+    ) {
+      commonJobConditionConfig.blockCompanyNameRegExpStr = payload.blockCompanyNameRegExpStr
+    }
+
+    if (bossConfig.fieldsForUseCommonConfig?.expectCompanies && hasOwn(payload, 'expectCompanies')) {
+      commonJobConditionConfig.expectCompanies = payload.expectCompanies?.split(',') ?? []
+    }
+
     promiseArr.push(writeConfigFile('boss.json', bossConfig))
+    promiseArr.push(writeConfigFile('common-job-condition-config.json', commonJobConditionConfig))
 
     if (hasOwn(payload, 'expectCompanies')) {
       promiseArr.push(

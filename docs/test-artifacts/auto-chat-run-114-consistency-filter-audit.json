@@ -1,0 +1,33 @@
+{
+  "summary": {
+    "detailEvaluationCount": 47,
+    "greetCandidateCount": 16,
+    "dbGreetedCount": 16,
+    "dbMarkedNotSuitCount": 29,
+    "selectedDetailMismatchCount": 0,
+    "selectedDetailMissingIdCount": 0,
+    "eligibleDetailCount": 16,
+    "ineligibleDetailCount": 31,
+    "eligibleNotGreetedCount": 0,
+    "ineligibleGreetedCount": 0,
+    "greetedWithoutDetailEvaluationCount": 0,
+    "greetCandidateWithoutSuccessCount": 0,
+    "listSkipGreetedCount": 0,
+    "ineligibleReasons": {
+      "exclusionKeyword": 11,
+      "exclusionKeyword + techStack": 2,
+      "techStack": 1,
+      "active": 3,
+      "combinedScoreBelowThreshold": 7,
+      "active + exclusionKeyword": 2,
+      "companyName": 1,
+      "active + combinedScoreBelowThreshold": 4
+    }
+  },
+  "selectedDetailMismatches": [],
+  "eligibleNotGreeted": [],
+  "ineligibleGreeted": [],
+  "greetedWithoutDetailEvaluation": [],
+  "greetCandidateWithoutSuccess": [],
+  "listSkipGreeted": []
+}

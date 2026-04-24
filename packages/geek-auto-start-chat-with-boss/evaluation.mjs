@@ -1,5 +1,4 @@
 import { parseSalary } from "@geekgeekrun/sqlite-plugin/dist/utils/parser.js"
-import { hasIntersection } from '@geekgeekrun/utils/number.mjs'
 import {
   JobDetailRegExpMatchLogic,
   MarkAsNotSuitOp,
@@ -13,10 +12,12 @@ export const EvaluationRejectReason = {
   BOSS_INACTIVE: 'active',
   CITY_NOT_MATCH: 'city',
   WORK_EXP_NOT_MATCH: 'workExp',
+  COMPANY_SCALE_NOT_MATCH: 'companyScale',
   JOB_DETAIL_NOT_MATCH: 'jobDetail',
   TECH_STACK_NOT_MATCH: 'techStack',
   SALARY_NOT_MATCH: 'salary',
   EXCLUSION_KEYWORD_HIT: 'exclusionKeyword',
+  CORE_FIELD_NOT_MATCH: 'combinedCoreFieldNotMatch',
   COMBINED_SCORE_BELOW_THRESHOLD: 'combinedScoreBelowThreshold'
 }
 
@@ -50,6 +51,8 @@ export function createEvaluationConfig ({
   expectWorkExpList = [],
   expectWorkExpNotMatchStrategy = MarkAsNotSuitOp.NO_OP,
   strategyScopeOptionWhenMarkJobWorkExpNotMatch = StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB,
+
+  expectCompanyScaleList = [],
   
   expectJobNameRegExpStr = '',
   expectJobTypeRegExpStr = '',
@@ -85,6 +88,8 @@ export function createEvaluationConfig ({
     expectWorkExpList,
     expectWorkExpNotMatchStrategy,
     strategyScopeOptionWhenMarkJobWorkExpNotMatch,
+
+    expectCompanyScaleList,
     
     expectJobNameRegExpStr,
     expectJobTypeRegExpStr,
@@ -102,6 +107,43 @@ export function createEvaluationConfig ({
     combinedMatching,
     searchSourceRequireTechStack,
     searchSourceTechStackRegExpStr
+  }
+}
+
+export function getCompanyScaleDesc (jobData) {
+  return [
+    jobData?.brandScaleName,
+    jobData?.brandScale,
+    jobData?.scaleName,
+    jobData?.scaleDesc,
+    jobData?.companyScale,
+    jobData?.brandInfo?.scaleName,
+    jobData?.jobInfo?.brandScaleName,
+    jobData?.jobInfo?.brandScale,
+    jobData?.jobInfo?.scaleName,
+    jobData?.jobInfo?.companyScale
+  ].find(value => typeof value === 'string' && value.trim())?.trim() ?? ''
+}
+
+export function checkIfCompanyScaleSuit (jobData, config) {
+  const {
+    expectCompanyScaleList = []
+  } = config
+
+  if (!Array.isArray(expectCompanyScaleList) || !expectCompanyScaleList.length) {
+    return { suit: true, reason: null, companyScale: '' }
+  }
+
+  const companyScale = getCompanyScaleDesc(jobData)
+  if (!companyScale) {
+    return { suit: true, reason: 'missing_company_scale', companyScale }
+  }
+
+  const suit = expectCompanyScaleList.includes(companyScale)
+  return {
+    suit,
+    reason: suit ? null : 'company_scale_not_allowed',
+    companyScale
   }
 }
 
@@ -168,6 +210,38 @@ function checkExclusionKeywords (excludeKeywords, text) {
   return null
 }
 
+export function computeCombinedExclusionHit (jobInfo, combinedMatchingConfig, {
+  includeDescription = true
+} = {}) {
+  const excludeKeywords = combinedMatchingConfig?.excludeKeywords ?? {}
+  const titleText = jobInfo?.jobName?.replace(/\n/g, '') ?? ''
+  const positionTypeText = jobInfo?.positionName?.replace(/\n/g, '') ?? ''
+  const descriptionText = jobInfo?.postDescription?.replace(/\n/g, '') ?? ''
+
+  const excludeTitleKeywords = Array.isArray(excludeKeywords.title) ? excludeKeywords.title : []
+  const excludePositionTypeKeywords = Array.isArray(excludeKeywords.positionType) ? excludeKeywords.positionType : []
+  const excludeDescriptionKeywords = includeDescription && Array.isArray(excludeKeywords.description)
+    ? excludeKeywords.description
+    : []
+
+  let keyword = checkExclusionKeywords(excludeTitleKeywords, titleText)
+  if (keyword) {
+    return { exclusionHit: true, exclusionDetail: { field: 'title', keyword } }
+  }
+
+  keyword = checkExclusionKeywords(excludePositionTypeKeywords, positionTypeText)
+  if (keyword) {
+    return { exclusionHit: true, exclusionDetail: { field: 'positionType', keyword } }
+  }
+
+  keyword = checkExclusionKeywords(excludeDescriptionKeywords, descriptionText)
+  if (keyword) {
+    return { exclusionHit: true, exclusionDetail: { field: 'description', keyword } }
+  }
+
+  return { exclusionHit: false, exclusionDetail: null }
+}
+
 /**
  * Compute a combined match score for a job.
  * Returns { score, exclusionHit, exclusionDetail, signals }
@@ -175,7 +249,6 @@ function checkExclusionKeywords (excludeKeywords, text) {
 export function computeCombinedMatchScore (jobInfo, combinedMatchingConfig, regexTestResult) {
   const {
     includeKeywords = {},
-    excludeKeywords = {},
     synonymGroups = [],
     fieldWeights = { title: 1, positionType: 1, description: 1, regex: 0.5 }
   } = combinedMatchingConfig
@@ -185,29 +258,7 @@ export function computeCombinedMatchScore (jobInfo, combinedMatchingConfig, rege
   const descriptionText = jobInfo?.postDescription?.replace(/\n/g, '') ?? ''
 
   // ── Exclusion check ──
-  const excludeTitleKeywords = Array.isArray(excludeKeywords.title) ? excludeKeywords.title : []
-  const excludePositionTypeKeywords = Array.isArray(excludeKeywords.positionType) ? excludeKeywords.positionType : []
-  const excludeDescriptionKeywords = Array.isArray(excludeKeywords.description) ? excludeKeywords.description : []
-
-  let exclusionHit = null
-  let exclusionDetail = null
-
-  exclusionHit = checkExclusionKeywords(excludeTitleKeywords, titleText)
-  if (exclusionHit) {
-    exclusionDetail = { field: 'title', keyword: exclusionHit }
-  }
-  if (!exclusionHit) {
-    exclusionHit = checkExclusionKeywords(excludePositionTypeKeywords, positionTypeText)
-    if (exclusionHit) {
-      exclusionDetail = { field: 'positionType', keyword: exclusionHit }
-    }
-  }
-  if (!exclusionHit) {
-    exclusionHit = checkExclusionKeywords(excludeDescriptionKeywords, descriptionText)
-    if (exclusionHit) {
-      exclusionDetail = { field: 'description', keyword: exclusionHit }
-    }
-  }
+  const { exclusionHit, exclusionDetail } = computeCombinedExclusionHit(jobInfo, combinedMatchingConfig)
 
   if (exclusionHit) {
     return {
@@ -269,7 +320,56 @@ export function computeCombinedMatchScore (jobInfo, combinedMatchingConfig, rege
   }
 }
 
+function checkIfCombinedCoreFieldMatched (signals, combinedMatchingConfig) {
+  const requireCoreFieldHit = combinedMatchingConfig?.requireCoreFieldHit === true
+  if (!requireCoreFieldHit) {
+    return { matched: true, requiredFields: [] }
+  }
+
+  const requiredFields = Array.isArray(combinedMatchingConfig?.coreFields)
+    ? combinedMatchingConfig.coreFields.filter(field => ['title', 'positionType'].includes(field))
+    : ['title', 'positionType']
+
+  if (!requiredFields.length) {
+    return { matched: true, requiredFields: [] }
+  }
+
+  const matched = requiredFields.some(field => signals?.[`${field}Hit`] === true)
+  return { matched, requiredFields }
+}
+
 // ─── Existing Helpers ─────────────────────────────────────────────────────────
+
+function hasSalaryFilterEnabled (expectSalaryLow, expectSalaryHigh) {
+  return [expectSalaryLow, expectSalaryHigh].some((value) => {
+    if ([null, undefined, ''].includes(value)) {
+      return false
+    }
+    return !Number.isNaN(parseFloat(String(value)))
+  })
+}
+
+function normalizeSalaryBoundary (value, fallback) {
+  if ([null, undefined, ''].includes(value)) {
+    return fallback
+  }
+  const n = parseFloat(String(value))
+  return Number.isNaN(n) ? fallback : n
+}
+
+function isSalaryIntervalFullyWithinExpectedRange (salaryInterval, expectedInterval) {
+  const [salaryLow, salaryHigh] = salaryInterval
+  const [expectLow, expectHigh] = expectedInterval
+  const normalizedSalaryLow = normalizeSalaryBoundary(salaryLow, -Infinity)
+  const normalizedSalaryHigh = normalizeSalaryBoundary(salaryHigh, Infinity)
+  const normalizedExpectLow = normalizeSalaryBoundary(expectLow, -Infinity)
+  const normalizedExpectHigh = normalizeSalaryBoundary(expectHigh, Infinity)
+
+  return (
+    normalizedSalaryLow >= normalizedExpectLow &&
+    normalizedSalaryHigh <= normalizedExpectHigh
+  )
+}
 
 export function checkIfSalarySuit (salaryDesc, config) {
   const {
@@ -277,12 +377,7 @@ export function checkIfSalarySuit (salaryDesc, config) {
     expectSalaryHigh,
     expectSalaryCalculateWay
   } = config
-  const isSalaryFilterEnabled = [expectSalaryLow, expectSalaryHigh].some((value) => {
-    if ([null, undefined, ''].includes(value)) {
-      return false
-    }
-    return !Number.isNaN(parseFloat(String(value)))
-  })
+  const isSalaryFilterEnabled = hasSalaryFilterEnabled(expectSalaryLow, expectSalaryHigh)
   
   const salaryData = parseSalary(salaryDesc)
   
@@ -298,8 +393,8 @@ export function checkIfSalarySuit (salaryDesc, config) {
       ourSalaryInterval = ourSalaryInterval.sort((a, b) => a - b)
     }
     const theirSalaryInterval = [salaryData.low ?? null, salaryData.high ?? null]
-    const suit = hasIntersection(theirSalaryInterval, ourSalaryInterval)
-    return { suit, reason: suit ? null : 'no_intersection' }
+    const suit = isSalaryIntervalFullyWithinExpectedRange(theirSalaryInterval, ourSalaryInterval)
+    return { suit, reason: suit ? null : 'not_fully_within_expected_range' }
   }
   else if (expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE) {
     const salaryDataMonth = salaryData.month || 12
@@ -311,8 +406,8 @@ export function checkIfSalarySuit (salaryDesc, config) {
       it =>
         it === null ? null : (it * salaryDataMonth / 10)
     )
-    const suit = hasIntersection(theirSalaryInterval, ourSalaryInterval)
-    return { suit, reason: suit ? null : 'no_intersection' }
+    const suit = isSalaryIntervalFullyWithinExpectedRange(theirSalaryInterval, ourSalaryInterval)
+    return { suit, reason: suit ? null : 'not_fully_within_expected_range' }
   }
   return { suit: true, reason: null }
 }
@@ -385,6 +480,8 @@ export function evaluateJobEligibility (jobData, config, context = {}) {
     
     expectWorkExpList,
     expectWorkExpNotMatchStrategy,
+
+    expectCompanyScaleList,
     
     jobNotMatchStrategy,
     
@@ -448,9 +545,29 @@ export function evaluateJobEligibility (jobData, config, context = {}) {
     signals.workExpNotMatch = { jobExperience }
     strategyMap.workExp = expectWorkExpNotMatchStrategy
   }
+
+  const companyScaleCheckResult = checkIfCompanyScaleSuit(
+    selectedJobData ?? jobData,
+    { expectCompanyScaleList }
+  )
+  if (!companyScaleCheckResult.suit) {
+    reasons.push(EvaluationRejectReason.COMPANY_SCALE_NOT_MATCH)
+    signals.companyScaleNotMatch = {
+      companyScale: companyScaleCheckResult.companyScale,
+      reason: companyScaleCheckResult.reason
+    }
+    strategyMap.companyScale = MarkAsNotSuitOp.NO_OP
+  }
   
   // ── Matching: regex + combined ──
   const jobInfo = jobData?.jobInfo ?? jobData
+  const exclusionResult = computeCombinedExclusionHit(jobInfo, combinedMatching)
+  if (exclusionResult.exclusionHit) {
+    reasons.push(EvaluationRejectReason.EXCLUSION_KEYWORD_HIT)
+    signals.exclusionKeywordHit = exclusionResult.exclusionDetail
+    strategyMap.jobDetail = jobNotMatchStrategy
+  }
+
   const regexResult = testIfJobTitleOrDescriptionSuit(jobInfo, config)
   const requiresTechStackInSearch = (
     currentSourceType === 'search'
@@ -469,10 +586,11 @@ export function evaluateJobEligibility (jobData, config, context = {}) {
     strategyMap.jobDetail = jobNotMatchStrategy
   }
   
-  if (isCombinedMatchingEnabled && techStackMatched) {
+  if (isCombinedMatchingEnabled && techStackMatched && !exclusionResult.exclusionHit) {
     // Combined matching mode: regex is one scoring signal, not the sole gate
     const combinedResult = computeCombinedMatchScore(jobInfo, combinedMatching, regexResult)
     const scoreThreshold = combinedMatching.scoreThreshold ?? 1
+    const coreFieldMatchResult = checkIfCombinedCoreFieldMatched(combinedResult.signals, combinedMatching)
 
     signals.combinedMatching = {
       score: combinedResult.score,
@@ -486,6 +604,13 @@ export function evaluateJobEligibility (jobData, config, context = {}) {
       signals.exclusionKeywordHit = combinedResult.exclusionDetail
       strategyMap.jobDetail = jobNotMatchStrategy
     }
+    else if (!coreFieldMatchResult.matched) {
+      reasons.push(EvaluationRejectReason.CORE_FIELD_NOT_MATCH)
+      signals.combinedCoreFieldNotMatch = {
+        requiredFields: coreFieldMatchResult.requiredFields
+      }
+      strategyMap.jobDetail = jobNotMatchStrategy
+    }
     // Score below threshold
     else if (combinedResult.score < scoreThreshold) {
       reasons.push(EvaluationRejectReason.COMBINED_SCORE_BELOW_THRESHOLD)
@@ -497,7 +622,7 @@ export function evaluateJobEligibility (jobData, config, context = {}) {
     }
     // Combined matching passed - also store score
     result.matchScore = combinedResult.score
-  } else if (techStackMatched) {
+  } else if (techStackMatched && !exclusionResult.exclusionHit) {
     // Legacy regex-only mode
     if (!regexResult) {
       reasons.push(EvaluationRejectReason.JOB_DETAIL_NOT_MATCH)
@@ -537,6 +662,8 @@ export function evaluateJobForListSkip (jobListItem, config) {
     expectWorkExpList,
     expectWorkExpNotMatchStrategy,
     strategyScopeOptionWhenMarkJobWorkExpNotMatch,
+
+    expectCompanyScaleList,
     
     expectSalaryLow,
     expectSalaryHigh,
@@ -546,7 +673,8 @@ export function evaluateJobForListSkip (jobListItem, config) {
     blockCompanyNameRegExp,
     blockCompanyNameRegMatchStrategy,
 
-    cityMode
+    cityMode,
+    combinedMatching
   } = config
   
   const skipInfo = {
@@ -618,8 +746,26 @@ export function evaluateJobForListSkip (jobListItem, config) {
     skipInfo.reason = 'work_exp_not_match_need_mark'
     return skipInfo
   }
+
+  const companyScaleCheckResult = checkIfCompanyScaleSuit(jobListItem, {
+    expectCompanyScaleList
+  })
+  if (!companyScaleCheckResult.suit) {
+    skipInfo.shouldSkip = true
+    skipInfo.reason = 'company_scale_not_match'
+    return skipInfo
+  }
+
+  const listExclusionResult = computeCombinedExclusionHit(jobListItem, combinedMatching, {
+    includeDescription: false
+  })
+  if (listExclusionResult.exclusionHit) {
+    skipInfo.shouldSkip = true
+    skipInfo.reason = `combined_exclusion_${listExclusionResult.exclusionDetail.field}`
+    return skipInfo
+  }
   
-  const isSalaryFilterEnabled = expectSalaryLow || expectSalaryHigh
+  const isSalaryFilterEnabled = hasSalaryFilterEnabled(expectSalaryLow, expectSalaryHigh)
   if (
     expectSalaryNotMatchStrategy === MarkAsNotSuitOp.NO_OP &&
     isSalaryFilterEnabled

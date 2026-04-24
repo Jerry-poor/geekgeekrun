@@ -96,6 +96,40 @@ function stringifyErrorWithCause(err) {
   return fragments.join('\n')
 }
 
+function createAutoChatMonitorJobSnapshot(jobData = {}) {
+  const jobInfo = jobData.jobInfo ?? jobData
+  const brandComInfo = jobData.brandComInfo ?? jobData
+  const bossInfo = jobData.bossInfo ?? jobData
+  return {
+    encryptJobId: jobInfo.encryptId ?? jobInfo.encryptJobId ?? null,
+    jobName: jobInfo.jobName ?? null,
+    positionName: jobInfo.positionName ?? null,
+    salaryDesc: jobInfo.salaryDesc ?? null,
+    salaryLow: jobInfo.salaryLow ?? null,
+    salaryHigh: jobInfo.salaryHigh ?? null,
+    experienceName: jobInfo.experienceName ?? jobInfo.jobExperience ?? null,
+    degreeName: jobInfo.degreeName ?? null,
+    cityName: jobInfo.cityName ?? jobInfo.locationName ?? null,
+    brandName: brandComInfo.brandName ?? jobData.brandName ?? null,
+    companyScaleName: brandComInfo.scaleName ?? jobData.companyScaleName ?? null,
+    bossActiveTimeDesc: bossInfo.activeTimeDesc ?? null
+  }
+}
+
+function logAutoChatMonitor(event, payload = {}) {
+  try {
+    console.log(
+      '[AutoChatMonitor]',
+      JSON.stringify({
+        event,
+        ...payload
+      })
+    )
+  } catch (err) {
+    console.warn('[AutoChatMonitor] failed to serialize monitor payload.', stringifyErrorWithCause(err))
+  }
+}
+
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
@@ -453,6 +487,28 @@ async function waitForPageConditionWithRecovery(run, {
   }
 }
 
+function shouldRecoverPageAutomationError(err) {
+  return isPuppeteerTimeoutError(err) || isIgnorablePageLifecycleError(err)
+}
+
+function getJobIdFromListItem(item) {
+  return item?.encryptJobId ?? item?.encryptId ?? item?.jobInfo?.encryptId ?? null
+}
+
+function markListJobAsSkipped(item, reason) {
+  const encryptJobId = getJobIdFromListItem(item)
+  if (encryptJobId) {
+    blockJobNotSuit.add(encryptJobId)
+  }
+  console.warn(
+    '[toRecommendPage] Skip unstable list job.',
+    JSON.stringify({
+      reason,
+      encryptJobId
+    })
+  )
+}
+
 async function waitForManualLoginRecovery({
   tag,
   checkIntervalMs = 3000
@@ -643,8 +699,18 @@ export async function initPuppeteer() {
   }
 }
 
-const commonJobConditionConfig = readConfigFile('common-job-condition-config.json')
-const fieldsForUseCommonConfig = readConfigFile('boss.json').fieldsForUseCommonConfig ?? {}
+const bossConfig = readConfigFile('boss.json')
+const commonJobConditionConfig = readConfigFile('common-job-condition-config.json') ?? {}
+const fieldsForUseCommonConfig = bossConfig.fieldsForUseCommonConfig ?? {}
+const getConfigValue = (bossKey, {
+  commonKey = bossKey,
+  useCommonFlag = null
+} = {}) => {
+  if (useCommonFlag && fieldsForUseCommonConfig?.[useCommonFlag]) {
+    return commonJobConditionConfig?.[commonKey]
+  }
+  return bossConfig?.[bossKey]
+}
 
 const targetCompanyList = (
   !fieldsForUseCommonConfig.expectCompanies ?
@@ -652,52 +718,39 @@ const targetCompanyList = (
     :
     commonJobConditionConfig.expectCompanies
 ).filter(it => !!it.trim());
-const combineRecommendJobFilterType = readConfigFile('boss.json').combineRecommendJobFilterType ?? CombineRecommendJobFilterType.ANY_COMBINE
+const combineRecommendJobFilterType = bossConfig.combineRecommendJobFilterType ?? CombineRecommendJobFilterType.ANY_COMBINE
 
-const anyCombineRecommendJobFilter = readConfigFile('boss.json').anyCombineRecommendJobFilter
-const staticCombineRecommendJobFilterConditions = readConfigFile('boss.json').staticCombineRecommendJobFilterConditions ?? []
-let isSkipEmptyConditionForCombineRecommendJobFilter = readConfigFile('boss.json').isSkipEmptyConditionForCombineRecommendJobFilter
+const anyCombineRecommendJobFilter = bossConfig.anyCombineRecommendJobFilter
+const expectCompanyScaleList = anyCombineRecommendJobFilter?.scaleList ?? []
+const staticCombineRecommendJobFilterConditions = bossConfig.staticCombineRecommendJobFilterConditions ?? []
+let isSkipEmptyConditionForCombineRecommendJobFilter = bossConfig.isSkipEmptyConditionForCombineRecommendJobFilter
 if (!checkAnyCombineBossRecommendFilterHasCondition(anyCombineRecommendJobFilter)) {
   isSkipEmptyConditionForCombineRecommendJobFilter = false
 }
-const expectJobRegExpStr = readConfigFile('boss.json').expectJobRegExpStr
-const jobNotMatchStrategy = readConfigFile('boss.json').jobNotMatchStrategy ?? MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS
+const expectJobRegExpStr = bossConfig.expectJobRegExpStr
+const jobNotMatchStrategy = bossConfig.jobNotMatchStrategy ?? MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS
 
-const expectCityNotMatchStrategy = readConfigFile('boss.json').expectCityNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
-const expectCityList = (
-  !fieldsForUseCommonConfig.city ?
-    readConfigFile('boss.json').expectCityList
-    :
-    commonJobConditionConfig.expectCityList
-) ?? []
+const expectCityNotMatchStrategy = bossConfig.expectCityNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+const expectCityList = getConfigValue('expectCityList', { useCommonFlag: 'city' }) ?? []
 
-const strategyScopeOptionWhenMarkJobCityNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkJobCityNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
+const strategyScopeOptionWhenMarkJobCityNotMatch = bossConfig.strategyScopeOptionWhenMarkJobCityNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // salary
 const expectSalaryLow = parseFloat(
-  !fieldsForUseCommonConfig.salary ?
-    readConfigFile('boss.json').expectSalaryLow
-    :
-    commonJobConditionConfig.expectSalaryLow
+  getConfigValue('expectSalaryLow', { useCommonFlag: 'salary' })
 ) || null
 const expectSalaryHigh = parseFloat(
-  !fieldsForUseCommonConfig.salary ?
-    readConfigFile('boss.json').expectSalaryHigh
-    :
-    commonJobConditionConfig.expectSalaryHigh
+  getConfigValue('expectSalaryHigh', { useCommonFlag: 'salary' })
 ) || null
 const expectSalaryCalculateWay = (
-  !fieldsForUseCommonConfig.salary ?
-    readConfigFile('boss.json').expectSalaryCalculateWay
-    :
-    commonJobConditionConfig.expectSalaryCalculateWay
+  getConfigValue('expectSalaryCalculateWay', { useCommonFlag: 'salary' })
 ) ?? SalaryCalculateWay.MONTH_SALARY
-const expectSalaryNotMatchStrategy = readConfigFile('boss.json').expectSalaryNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+const expectSalaryNotMatchStrategy = bossConfig.expectSalaryNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
 const isSalaryFilterEnabled = expectSalaryLow || expectSalaryHigh
-const strategyScopeOptionWhenMarkSalaryNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
+const strategyScopeOptionWhenMarkSalaryNotMatch = bossConfig.strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // work exp
-let expectWorkExpList = readConfigFile('boss.json').expectWorkExpList ?? []
+let expectWorkExpList = bossConfig.expectWorkExpList ?? []
 const expectWorkExpListSet = new Set(expectWorkExpList)
 if (
   expectWorkExpListSet.has('不限')
@@ -722,18 +775,15 @@ if (
 }
 expectWorkExpList = Array.from(expectWorkExpListSet)
 
-const expectWorkExpNotMatchStrategy = readConfigFile('boss.json').expectWorkExpNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
-const strategyScopeOptionWhenMarkJobWorkExpNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkJobWorkExpNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
+const expectWorkExpNotMatchStrategy = bossConfig.expectWorkExpNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+const strategyScopeOptionWhenMarkJobWorkExpNotMatch = bossConfig.strategyScopeOptionWhenMarkJobWorkExpNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 let jobDetailRegExpMatchLogic = (
-  !fieldsForUseCommonConfig.jobDetail ?
-    readConfigFile('boss.json').jobDetailRegExpMatchLogic
-    :
-    commonJobConditionConfig.jobDetailRegExpMatchLogic
+  getConfigValue('jobDetailRegExpMatchLogic', { useCommonFlag: 'jobDetail' })
 ) ?? JobDetailRegExpMatchLogic.EVERY
 
 const markAsNotActiveSelectedTimeRange = (() => {
-  let n = readConfigFile('boss.json').markAsNotActiveSelectedTimeRange
+  let n = bossConfig.markAsNotActiveSelectedTimeRange
   if (
     typeof n !== 'number' || isNaN(parseInt(n)) || n >= activeDescList.length || n < 0
   ) {
@@ -742,7 +792,7 @@ const markAsNotActiveSelectedTimeRange = (() => {
   return n
 })()
 const jobNotActiveStrategy = (() => {
-  let value = readConfigFile('boss.json').jobNotActiveStrategy ?? MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS
+  let value = bossConfig.jobNotActiveStrategy ?? MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS
   if (markAsNotActiveSelectedTimeRange === 0) {
     value = MarkAsNotSuitOp.NO_OP
   }
@@ -753,7 +803,7 @@ let {
   expectJobNameRegExpStr,
   expectJobTypeRegExpStr,
   expectJobDescRegExpStr,
-} = !fieldsForUseCommonConfig.jobDetail ? readConfigFile('boss.json') : commonJobConditionConfig
+} = !fieldsForUseCommonConfig.jobDetail ? bossConfig : commonJobConditionConfig
 if (
   !fieldsForUseCommonConfig.jobDetail &&
   expectJobRegExpStr &&
@@ -778,7 +828,7 @@ if (
 
 let {
   jobSourceList
-} = readConfigFile('boss.json')
+} = bossConfig
 const normalizedJobSource = []
 const addedSourceSet = new Set()
 for (const source of (jobSourceList ?? [])) {
@@ -826,10 +876,7 @@ const recommendJobPageUrl = `https://www.zhipin.com/web/geek/jobs`
 const expectCompanySet = new Set(targetCompanyList)
 const enableCompanyAllowList = Boolean(expectCompanySet.size)
 const blockCompanyNameRegExpStr = (
-  !fieldsForUseCommonConfig.blockCompanyNameRegExpStr ?
-    readConfigFile('boss.json').blockCompanyNameRegExpStr
-    :
-    commonJobConditionConfig.blockCompanyNameRegExpStr
+  getConfigValue('blockCompanyNameRegExpStr', { useCommonFlag: 'blockCompanyNameRegExpStr' })
 ) ?? ''
 const blockCompanyNameRegExp = (() => {
   if (!blockCompanyNameRegExpStr?.trim()) {
@@ -842,13 +889,13 @@ const blockCompanyNameRegExp = (() => {
     return null
   }
 })()
-const blockCompanyNameRegMatchStrategy = readConfigFile('boss.json').blockCompanyNameRegMatchStrategy ?? MarkAsNotSuitOp.NO_OP
-const cityMode = readConfigFile('boss.json').cityMode ?? 'soft'
-const reliabilityProtection = readConfigFile('boss.json').reliabilityProtection ?? {}
-const combinedMatching = readConfigFile('boss.json').combinedMatching ?? null
-const searchKeywordDegradation = readConfigFile('boss.json').searchKeywordDegradation ?? {}
-const searchSourceRequireTechStack = readConfigFile('boss.json').searchSourceRequireTechStack === true
-const searchSourceTechStackRegExpStr = readConfigFile('boss.json').searchSourceTechStackRegExpStr ?? ''
+const blockCompanyNameRegMatchStrategy = bossConfig.blockCompanyNameRegMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+const cityMode = bossConfig.cityMode ?? 'soft'
+const reliabilityProtection = bossConfig.reliabilityProtection ?? {}
+const combinedMatching = bossConfig.combinedMatching ?? null
+const searchKeywordDegradation = bossConfig.searchKeywordDegradation ?? {}
+const searchSourceRequireTechStack = bossConfig.searchSourceRequireTechStack === true
+const searchSourceTechStackRegExpStr = bossConfig.searchSourceTechStackRegExpStr ?? ''
 const isReliabilityProtectionEnabled = reliabilityProtection?.enabled === true
 const isSearchKeywordDegradationEnabled = searchKeywordDegradation?.enabled === true
 const runtimeEvaluationConfig = createEvaluationConfig({
@@ -863,6 +910,7 @@ const runtimeEvaluationConfig = createEvaluationConfig({
   expectWorkExpList,
   expectWorkExpNotMatchStrategy,
   strategyScopeOptionWhenMarkJobWorkExpNotMatch,
+  expectCompanyScaleList,
   expectJobNameRegExpStr,
   expectJobTypeRegExpStr,
   expectJobDescRegExpStr,
@@ -1752,6 +1800,12 @@ async function toRecommendPage(hooks) {
                   const skipInfo = evaluateJobForListSkip(it, runtimeEvaluationConfig)
                   if (skipInfo.shouldSkip) {
                     blockJobNotSuit.add(it.encryptJobId)
+                    logAutoChatMonitor('list_skip', {
+                      source: computedSourceList[currentSourceIndex]?.type ?? null,
+                      keyword: computedSourceList[currentSourceIndex]?.keyword ?? null,
+                      reason: skipInfo.reason,
+                      job: createAutoChatMonitorJobSnapshot(it)
+                    })
                   }
                 })
                 const currentSource = computedSourceList[currentSourceIndex]
@@ -1866,6 +1920,7 @@ async function toRecommendPage(hooks) {
 
                 //#region here to check detail
                 if (tempTargetJobIndexToCheckDetail >= 0) {
+                  const currentListJobData = jobListData[tempTargetJobIndexToCheckDetail]
                   try {
                     // scroll that target element into view
                     await page.evaluate(`
@@ -1908,6 +1963,11 @@ async function toRecommendPage(hooks) {
                       await waitForRecommendPageReady().catch(() => void 0)
                       continue continueFind
                     }
+                    if (isPuppeteerTimeoutError(err)) {
+                      markListJobAsSkipped(currentListJobData, 'job detail response timeout')
+                      await waitForRecommendPageReady().catch(() => void 0)
+                      continue continueFind
+                    }
                     throw err
                   }
                   await waitForSageTimeOrJustContinue({
@@ -1936,7 +1996,6 @@ async function toRecommendPage(hooks) {
                     runtimeProtectionManager.recordJobSeen()
                   }
 
-                  const currentListJobData = jobListData[tempTargetJobIndexToCheckDetail]
                   if (isReliabilityProtectionEnabled) {
                     const reliabilityCheckResult = runtimeProtectionManager.validateJobReliability(
                       currentListJobData,
@@ -1984,7 +2043,21 @@ async function toRecommendPage(hooks) {
                   const notSuitReasonIdToStrategyMap = {
                     ...(evaluationResult.strategyMap ?? {})
                   }
+                  logAutoChatMonitor('detail_evaluation', {
+                    source: computedSourceList[currentSourceIndex]?.type ?? null,
+                    keyword: computedSourceList[currentSourceIndex]?.keyword ?? null,
+                    eligible: evaluationResult.eligible,
+                    hardReject: evaluationResult.hardReject,
+                    reasons: evaluationResult.reasons,
+                    signals: evaluationResult.signals,
+                    strategyMap: evaluationResult.strategyMap,
+                    selectedJob: createAutoChatMonitorJobSnapshot(selectedJobData),
+                    detailJob: createAutoChatMonitorJobSnapshot(targetJobData)
+                  })
                   const notSuitConditionHandleMap = {
+                    async companyScale() {
+                      blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                    },
                     async companyName() {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (blockCompanyNameRegMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL && !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
@@ -2299,13 +2372,31 @@ async function toRecommendPage(hooks) {
                     ].includes(targetJobData.jobInfo.encryptId)
                   ) {
                     // just skip
+                    logAutoChatMonitor('post_evaluation_skip', {
+                      source: computedSourceList[currentSourceIndex]?.type ?? null,
+                      keyword: computedSourceList[currentSourceIndex]?.keyword ?? null,
+                      reason: enableCompanyAllowList ? 'company_allow_list_or_blocked_after_evaluation' : 'blocked_after_evaluation',
+                      job: createAutoChatMonitorJobSnapshot(targetJobData)
+                    })
                     continue continueFind
                   }
                   const startChatButtonInnerHTML = await page.evaluate('document.querySelector(".job-detail-box .op-btn.op-btn-chat")?.innerHTML.trim()')
                   if (startChatButtonInnerHTML !== '立即沟通') {
                     blockBossNotNewChat.add(targetJobData.jobInfo.encryptUserId)
+                    logAutoChatMonitor('not_greetable_button', {
+                      source: computedSourceList[currentSourceIndex]?.type ?? null,
+                      keyword: computedSourceList[currentSourceIndex]?.keyword ?? null,
+                      buttonText: startChatButtonInnerHTML ?? null,
+                      job: createAutoChatMonitorJobSnapshot(targetJobData)
+                    })
                     continue continueFind
                   }
+                  logAutoChatMonitor('greet_candidate_selected', {
+                    source: computedSourceList[currentSourceIndex]?.type ?? null,
+                    keyword: computedSourceList[currentSourceIndex]?.keyword ?? null,
+                    buttonText: startChatButtonInnerHTML,
+                    job: createAutoChatMonitorJobSnapshot(targetJobData)
+                  })
                   targetJobIndex = tempTargetJobIndexToCheckDetail
                   //#endregion
                 }
@@ -2346,6 +2437,9 @@ async function toRecommendPage(hooks) {
                   return true
                 }
                 return false
+              },
+              {
+                timeout: 30 * 1000
               }
             );
             const res = await addFriendResponse.json()
@@ -2520,7 +2614,26 @@ async function toRecommendPage(hooks) {
             }
           }
           //#region click the chat button
-          const res = await clickAndWaitAddFriendResponse(startChatButtonProxy)
+          const res = await clickAndWaitAddFriendResponse(startChatButtonProxy).catch(async (err) => {
+            if (!isPuppeteerTimeoutError(err)) {
+              throw err
+            }
+            if (await detectChatStartupSuccess()) {
+              await waitAndHandleChatSuccess()
+              return null
+            }
+            console.warn(
+              '[ChatStartupTimeout] friend/add response timed out and chat startup was not detected.',
+              JSON.stringify({
+                encryptJobId: targetJobData?.jobInfo?.encryptId ?? null,
+                encryptBossId: targetJobData?.jobInfo?.encryptUserId ?? null
+              })
+            )
+            throw new Error('STARTUP_CHAT_TIMEOUT_SKIP_CURRENT_JOB')
+          })
+          if (!res) {
+            continue iterateFilterCondition
+          }
           await handleAddFriendResponse(res)
           // #endregion
         } catch (err) {
@@ -2564,6 +2677,27 @@ async function toRecommendPage(hooks) {
                   )
                 }
                 continue iterateFilterCondition;
+              }
+              case 'STARTUP_CHAT_TIMEOUT_SKIP_CURRENT_JOB': {
+                try {
+                  blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                  await hooks.jobMarkedAsNotSuit.promise(targetJobData, {
+                    markFrom: ChatStartupFrom.AutoFromRecommendList,
+                    markReason: MarkAsNotSuitReason.JOB_NOT_SUIT,
+                    extInfo: {
+                      title: '打招呼响应超时',
+                      content: 'friend/add response timed out and chat startup was not detected.'
+                    },
+                    markOp: MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL,
+                    jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
+                  })
+                } catch (markErr) {
+                  console.warn(
+                    '[ChatStartupTimeout] Failed to store local not-suit record.',
+                    stringifyErrorWithCause(markErr)
+                  )
+                }
+                continue iterateFilterCondition
               }
               case 'STARTUP_CHAT_ERROR_WITH_UNKNOWN_ERROR': {
                 hooks.errorEncounter?.call([err.message, err.stack].join('\n'))
@@ -2611,51 +2745,67 @@ export async function mainLoop(hooks) {
   if (!puppeteer) {
     await initPuppeteer()
   }
-  try {
-    const launchOptions = {
-      headless: false,
-      ignoreHTTPSErrors: true,
-      defaultViewport: {
-        width: 1440,
-        height: 900 - 140,
-      }
-    }
-    if (puppeteerUserDataDir) {
-      launchOptions.userDataDir = puppeteerUserDataDir
-      console.log(`[initPuppeteer] Using fixed userDataDir: ${puppeteerUserDataDir}`)
-    }
-    browser = await puppeteer.launch(launchOptions)
-    hooks.puppeteerLaunched?.call(browser)
+  let recoverableRestartCount = 0
+  while (true) {
     try {
-      (await import('node:fs')).writeFileSync('F:\\Git\\geekgeekrun\\ops\\browser_ws.txt', browser.wsEndpoint())
-    } catch (e) { }
-    page = (await browser.pages())[0]
-    hooks.pageGotten?.call(page)
-    //set cookies
-    const bossCookies = readStorageFile('boss-cookies.json')
-    const bossLocalStorage = readStorageFile('boss-local-storage.json')
-    await hooks.cookieWillSet?.promise(bossCookies)
-    for (let i = 0; i < bossCookies.length; i++) {
-      await page.setCookie(bossCookies[i]);
-    }
-    await setDomainLocalStorage(browser, localStoragePageUrl, bossLocalStorage)
-    await page.bringToFront()
-    // __GGR_INJECT_ANTI_ANTI_DEBUGGER__
-    await hooks.mainFlowWillLaunch?.promise({
-      jobNotMatchStrategy,
-      jobNotActiveStrategy,
-      expectCityNotMatchStrategy,
-      blockJobNotSuit,
-      blockBossNotActive,
-      blockBossNotNewChat
-    })
-    await toRecommendPage(hooks)
-    // goto search
+      const launchOptions = {
+        headless: false,
+        ignoreHTTPSErrors: true,
+        defaultViewport: {
+          width: 1440,
+          height: 900 - 140,
+        }
+      }
+      if (puppeteerUserDataDir) {
+        launchOptions.userDataDir = puppeteerUserDataDir
+        console.log(`[initPuppeteer] Using fixed userDataDir: ${puppeteerUserDataDir}`)
+      }
+      browser = await puppeteer.launch(launchOptions)
+      hooks.puppeteerLaunched?.call(browser)
+      try {
+        (await import('node:fs')).writeFileSync('F:\\Git\\geekgeekrun\\ops\\browser_ws.txt', browser.wsEndpoint())
+      } catch (e) { }
+      page = (await browser.pages())[0]
+      hooks.pageGotten?.call(page)
+      //set cookies
+      const bossCookies = readStorageFile('boss-cookies.json')
+      const bossLocalStorage = readStorageFile('boss-local-storage.json')
+      await hooks.cookieWillSet?.promise(bossCookies)
+      for (let i = 0; i < bossCookies.length; i++) {
+        await page.setCookie(bossCookies[i]);
+      }
+      await setDomainLocalStorage(browser, localStoragePageUrl, bossLocalStorage)
+      await page.bringToFront()
+      // __GGR_INJECT_ANTI_ANTI_DEBUGGER__
+      await hooks.mainFlowWillLaunch?.promise({
+        jobNotMatchStrategy,
+        jobNotActiveStrategy,
+        expectCityNotMatchStrategy,
+        blockJobNotSuit,
+        blockBossNotActive,
+        blockBossNotNewChat
+      })
+      await toRecommendPage(hooks)
+      // goto search
 
-    // ;await browser.close()
-  } catch (err) {
-    closeBrowserWindow()
-    throw err
+      // ;await browser.close()
+      return
+    } catch (err) {
+      closeBrowserWindow()
+      if (shouldRecoverPageAutomationError(err)) {
+        recoverableRestartCount++
+        console.warn(
+          '[mainLoop] Recoverable page automation error reached main loop; relaunch browser and continue.',
+          JSON.stringify({
+            recoverableRestartCount,
+            error: stringifyErrorWithCause(err)
+          })
+        )
+        await sleep(Math.min(60 * 1000, 5000 * recoverableRestartCount))
+        continue
+      }
+      throw err
+    }
   }
 }
 

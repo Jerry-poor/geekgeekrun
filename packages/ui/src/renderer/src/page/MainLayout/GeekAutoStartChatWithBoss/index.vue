@@ -2211,6 +2211,7 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     expectSalaryHigh: res.config['common-job-condition-config.json']?.expectSalaryHigh ?? null,
     expectCityList: res.config['common-job-condition-config.json']?.expectCityList ?? []
   }
+  syncFormContentWithCommonJobConditionConfig()
 })
 
 const jobSourceFormItemSectionEl = ref()
@@ -2627,6 +2628,32 @@ const handleBlockCompanyNameRegExpTemplateClicked =
   })
 
 const commonJobConditionConfig = ref({})
+const syncFormContentWithCommonJobConditionConfig = () => {
+  if (formContent.value.fieldsForUseCommonConfig?.city) {
+    formContent.value.expectCityList = [...(commonJobConditionConfig.value.expectCityList ?? [])]
+  }
+  if (formContent.value.fieldsForUseCommonConfig?.salary) {
+    formContent.value.expectSalaryCalculateWay =
+      commonJobConditionConfig.value.expectSalaryCalculateWay ?? SalaryCalculateWay.MONTH_SALARY
+    formContent.value.expectSalaryLow = commonJobConditionConfig.value.expectSalaryLow ?? null
+    formContent.value.expectSalaryHigh = commonJobConditionConfig.value.expectSalaryHigh ?? null
+    ensureSalaryRangeCorrect({ formContent })
+  }
+  if (formContent.value.fieldsForUseCommonConfig?.jobDetail) {
+    formContent.value.expectJobNameRegExpStr = commonJobConditionConfig.value.expectJobNameRegExpStr ?? ''
+    formContent.value.expectJobTypeRegExpStr = commonJobConditionConfig.value.expectJobTypeRegExpStr ?? ''
+    formContent.value.expectJobDescRegExpStr = commonJobConditionConfig.value.expectJobDescRegExpStr ?? ''
+    formContent.value.jobDetailRegExpMatchLogic =
+      commonJobConditionConfig.value.jobDetailRegExpMatchLogic ?? JobDetailRegExpMatchLogic.EVERY
+  }
+  if (formContent.value.fieldsForUseCommonConfig?.blockCompanyNameRegExpStr) {
+    formContent.value.blockCompanyNameRegExpStr =
+      commonJobConditionConfig.value.blockCompanyNameRegExpStr ?? ''
+  }
+  if (formContent.value.fieldsForUseCommonConfig?.expectCompanies) {
+    formContent.value.expectCompanies = commonJobConditionConfig.value.expectCompanies ?? ''
+  }
+}
 const unListenCommonJobConditionConfig = ipcRenderer.on(
   'common-job-condition-config-updated',
   (_, { config }) => {
@@ -2634,6 +2661,7 @@ const unListenCommonJobConditionConfig = ipcRenderer.on(
       ...config,
       expectCompanies: config?.expectCompanies?.map((it) => it.trim())?.join(',') ?? ''
     }
+    syncFormContentWithCommonJobConditionConfig()
   }
 )
 onUnmounted(() => {
